@@ -357,3 +357,48 @@ reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab
 owner = "kebab-port"
 review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
 origin = "UniXNU-kebab:patches/xnu:10063-kebab-launchd-disabled.patch@a521d66"
+
+
+[[patch]]
+file = "10063-kebab-touch-geni.patch"
+sha256 = "86668095e4afaab2ebc9b1f607e1736d8339dc864cd22fe2c8b2d64b51e4bf50"
+reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
+owner = "kebab-port"
+review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."
+origin = "recovered session fb4463dc old working-tree apply_patch log"
+
+
+[[patch]]
+file = "10063-kebab-touch-power.patch"
+sha256 = "c3b8ab841f1e3672ee6bd166c34308ecf4ea217a2f77c279fa7e97cdf4d2b96e"
+reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
+owner = "kebab-port"
+review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."
+origin = "recovered session fb4463dc old working-tree apply_patch log"
+
+
+[[patch]]
+file = "10063-kebab-touch-tcm.patch"
+sha256 = "76092808d93dfe7cac0c7435013229e27c771f44473cc56be4f3b537d18bbeac"
+reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
+owner = "kebab-port"
+review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."
+origin = "recovered session fb4463dc old working-tree apply_patch log"
+
+
+[[patch]]
+file = "10063-kebab-touch-s3908.patch"
+sha256 = "8a7b9280b9350bcdba5bbff68f6e7e3fd95d9a74d122a1172e1074736ce4b8ad"
+reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
+owner = "kebab-port"
+review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."
+origin = "recovered session fb4463dc old working-tree apply_patch log"
+
+
+[[patch]]
+file = "10063-kebab-touch-start.patch"
+sha256 = "44adcc31580053c1ff8c8529ebe99911d94d0520fbb567d557cef22fb3522b78"
+reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
+owner = "kebab-port"
+review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."
+origin = "recovered session fb4463dc old working-tree apply_patch log"

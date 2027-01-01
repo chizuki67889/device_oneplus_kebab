@@ -1,0 +1,30 @@
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -110,6 +110,13 @@
+ bsd/dev/kebab_usb.c			standard
+ bsd/dev/kebab_usb_prepare.c		standard
+ bsd/dev/kebab_usb_smmu.c		standard
++bsd/dev/GeniI2c.c			standard
++bsd/dev/kebab_spmi_bus.c		standard
++bsd/dev/KebabRpmhVrm.c			standard
++bsd/dev/Sm8250TouchPower.c		standard
++bsd/dev/kebab_touch_tcm.c		standard
++bsd/dev/Sm8250TouchS3908.c		standard
++bsd/dev/Sm8250TouchBoard.c		standard
+ bsd/dev/mem.c				standard
+ bsd/dev/munge.c 			optional config_requires_u32_munging
+ bsd/dev/unix_startup.c			standard
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -908,6 +908,11 @@
+ 		printf("KEBAB: usb start returned\n");
+ 	}
+ #endif
++	{
++		/* KEBAB: S3908 physical touch, gated by sm8250-touch-* boot args. */
++		extern void sm8250_touch_probe_start(void);
++		sm8250_touch_probe_start();
++	}
+ 
+ 	/*
+ 	 * We attach the loopback interface *way* down here to ensure

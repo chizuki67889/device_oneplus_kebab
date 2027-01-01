@@ -1,0 +1,1508 @@
+--- /dev/null
++++ b/bsd/dev/Sm8250TouchBoard.c
+@@ -0,0 +1,296 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++/*
++ * OnePlus 8T (kebab) board wiring for the Synaptics S3908 on QUPv3 SE13.
++ *
++ * The vendor device tree puts the controller at /soc/i2c@a94000
++ * (synaptics_19805@4B), SDA/SCL on TLMM GPIO 36/37, its reset on GPIO 38,
++ * its IRQ on GPIO 39, and powers it from pm8150_l13 (3008 mV) and
++ * pm8150a_l1 (1800 mV).  The SE13 clock is the QUPv3_1 GCC S5 clock.
++ *
++ * Everything here is default-off: sm8250-touch-probe=1 runs the identity
++ * probe and sm8250-touch-hardware=1 starts the report polling thread.
++ */
++#include <kern/clock.h>
++#include <kern/thread.h>
++#include <machine/machine_routines.h>
++#include <pexpert/pexpert.h>
++#include <sys/systm.h>
++#include <vm/memory_types.h>
++
++#include "GeniI2c.h"
++#include "Sm8250TouchS3908.h"
++
++extern vm_offset_t ml_io_map_unmappable(vm_offset_t physical, vm_size_t size, uint32_t flags);
++extern void ml_io_unmap(vm_offset_t address, vm_size_t size);
++extern void thread_terminate_self(void);
++extern bool sm8250_touch_power_on(void);
++extern void IOSleep(unsigned milliseconds);
++
++/* SM8250 GCC and TLMM register layouts used by the vendor bootloader. */
++enum {
++	GccBranchPage = 0x00118000,
++	GccVotePage = 0x00150000,
++	GccWrap1Vote = 0x2008,
++	GccWrap1M_Ahb = 0x004,
++	GccWrap1S_Ahb = 0x008,
++	GccWrap1S5 = 0x5fc,
++	GccAhbVotes = (1 << 20) | (1 << 21),
++	GccS5Vote = 1 << 27,
++	GccSAhbHardwareGate = 1 << 1,
++	GccS5Rcg = 0x600,
++	TlmmGpio36Page = 0x0f524000,
++	TlmmPinStride = 0x1000,
++	TlmmQup13 = 1 << 2,
++	TlmmOutputEnable = 1 << 9,
++	TlmmData = 4,
++	TlmmInputHigh = 1,
++	TlmmOutputHigh = 2,
++	TlmmReset = 2 * TlmmPinStride,
++	TlmmIrq = 3 * TlmmPinStride,
++	Se13Page = 0x00a94000,
++	WindowSize = 0x4000,
++};
++#define GccClockOff (1u << 31)
++
++static uint32_t
++read_reg(void *window, uint32_t offset)
++{
++	return *(volatile uint32_t *)((uintptr_t)window + offset);
++}
++
++static void
++write_reg(void *window, uint32_t offset, uint32_t value)
++{
++	*(volatile uint32_t *)((uintptr_t)window + offset) = value;
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static vm_offset_t
++map_window(vm_offset_t physical)
++{
++	return ml_io_map_unmappable(physical, WindowSize, VM_WIMG_IO);
++}
++
++/* QUPv3_1 S5 is the SE13 clock.  The bootloader may leave its vote off. */
++static bool
++clocks_ready(void)
++{
++	vm_offset_t branches = map_window(GccBranchPage);
++	vm_offset_t votes = map_window(GccVotePage);
++	bool ready = false;
++
++	if (branches && votes) {
++		uint32_t ma = read_reg((void *)branches, GccWrap1M_Ahb);
++		uint32_t sa = read_reg((void *)branches, GccWrap1S_Ahb);
++		uint32_t se = read_reg((void *)branches, GccWrap1S5);
++		uint32_t vote = read_reg((void *)votes, GccWrap1Vote);
++		const uint32_t cfg = read_reg((void *)branches, GccS5Rcg + 4);
++		const uint32_t dfs = read_reg((void *)branches, GccS5Rcg + 0x14);
++		const uint32_t level0 = read_reg((void *)branches, GccS5Rcg + 0x1c);
++
++		if ((vote & GccAhbVotes) == GccAhbVotes && !(ma & GccClockOff) &&
++		    (!(sa & GccClockOff) ||
++		    (sa & GccSAhbHardwareGate)) &&
++		    cfg == 0x00100000 && dfs == 0x21 && level0 == 1) {
++			if (!(vote & GccS5Vote)) {
++				write_reg((void *)votes, GccWrap1Vote,
++				    vote | GccS5Vote);
++			}
++			for (unsigned tries = 0; tries < 200; ++tries) {
++				se = read_reg((void *)branches, GccWrap1S5);
++				if (!(se & GccClockOff)) {
++					break;
++				}
++				delay(10);
++			}
++			ready = !(se & GccClockOff) &&
++			    (read_reg((void *)votes, GccWrap1Vote) & GccS5Vote);
++		}
++		printf("S3908 clocks: ready=%u vote=%x m=%x s=%x se=%x "
++		    "cfg=%x dfs=%x perf0=%x\n", ready, vote, ma, sa, se,
++		    cfg, dfs, level0);
++	} else {
++		printf("S3908 clocks: mapping failed\n");
++	}
++	if (votes) {
++		ml_io_unmap(votes, WindowSize);
++	}
++	if (branches) {
++		ml_io_unmap(branches, WindowSize);
++	}
++	return ready;
++}
++
++/* The vendor bootloader left SE13 in this state; refuse to inherit a busy
++ * engine.  The controller's own firmware owns the I2C timing, and we set the
++ * same 100 kHz GENI timing the working reference uses. */
++static bool
++prepare_engine(void *engine)
++{
++	const uint32_t fw = read_reg(engine, GENI_FW_REVISION);
++	const uint32_t status = read_reg(engine, 0x40);
++	const uint32_t irq = read_reg(engine, GENI_M_IRQ_STATUS);
++
++	printf("S3908 engine: fw=%x status=%x irq=%x\n", fw, status, irq);
++	if (((fw >> 8) & 0xff) != GENI_PROTO_I2C || (status & 0x1001) || irq ||
++	    (read_reg(engine, GENI_IF_DISABLE) & 1) ||
++	    read_reg(engine, 0xe18) ||
++	    (read_reg(engine, GENI_DMA_MODE) & 1) ||
++	    read_reg(engine, GENI_TX_WATERMARK) ||
++	    (read_reg(engine, 0x800) & 0xfffffff) ||
++	    (read_reg(engine, GENI_RX_FIFO_STATUS) & 0x1ffffff)) {
++		return false;
++	}
++	/*
++	 * The S3908 reference does the complete SE init after the reset edge:
++	 * clear both IRQ banks, leave FIFO mode, program the CGC/DMA/output
++	 * registers and only then program the I2C clock.  The 8 Pro board left
++	 * SE_DMA_GENERAL_CFG and the S_IRQ clear out; the S3908 then answered
++	 * identify with an app-info-like status instead of report 0x10.
++	 */
++	write_reg(engine, GENI_SE_IRQ_EN,
++	    read_reg(engine, GENI_SE_IRQ_EN) & ~GENI_SE_M_IRQ_EN);
++	write_reg(engine, GENI_M_IRQ_CLEAR, 0xffffffffu);
++	write_reg(engine, 0x648, 0xffffffffu);
++	write_reg(engine, 0xe18, 0);
++	write_reg(engine, GENI_DMA_MODE,
++	    read_reg(engine, GENI_DMA_MODE) & ~1u);
++	write_reg(engine, 0x28, read_reg(engine, 0x28) | 0x7f);
++	write_reg(engine, 0xe30, read_reg(engine, 0xe30) | 0xf);
++	write_reg(engine, 0x24, 0x7f);
++	write_reg(engine, 0x20, 1);
++	write_reg(engine, 0x7c, 0);
++	write_reg(engine, GENI_BYTE_GRAN, 0);
++	write_reg(engine, GENI_CLK_CFG, (7u << 4) | 1);
++	const uint32_t timing = (10u << 20) | (11u << 10) | 26;
++	write_reg(engine, GENI_SCL_COUNTERS, timing);
++	return read_reg(engine, GENI_CLK_CFG) == 0x71 &&
++	    read_reg(engine, GENI_SCL_COUNTERS) == timing;
++}
++
++static bool
++start_sensor(void *pins)
++{
++	/* The released firmware GPIOs match the snapshot: refuse a pin that is
++	 * already muxed to another owner or actively driven. */
++	for (unsigned pin = 0; pin < 4; ++pin) {
++		uint32_t cfg = read_reg(pins, pin * TlmmPinStride);
++
++		if (cfg != 0 && cfg != 1) {
++			printf("S3908 GPIO%u refused config=%x\n", 36 + pin, cfg);
++			return false;
++		}
++	}
++	printf("S3908 power: starting rails\n");
++	const bool powered = sm8250_touch_power_on();
++	printf("S3908 power: rails %s\n", powered ? "up" : "failed");
++	if (!powered) {
++		write_reg(pins, TlmmReset + TlmmData, 0);
++		write_reg(pins, TlmmReset, TlmmOutputEnable);
++		printf("S3908 power prerequisite failed, reset held low\n");
++		return false;
++	}
++	/* The kebab rail sequence ends when ldoc1 completes; the controller
++	 * wants the supplies stable before the reset edge. */
++	IOSleep(15);
++	write_reg(pins, 0, TlmmQup13);
++	write_reg(pins, TlmmPinStride, TlmmQup13);
++	write_reg(pins, TlmmIrq, 0);
++	if (read_reg(pins, 0) != TlmmQup13 ||
++	    read_reg(pins, TlmmPinStride) != TlmmQup13 ||
++	    read_reg(pins, TlmmIrq) != 0) {
++		printf("S3908 pin mux readback failed, reset held low\n");
++		return false;
++	}
++	/* Rail settle -> pins -> reset pulse -> boot time, the vendor order. */
++	write_reg(pins, TlmmReset + TlmmData, 0);
++	write_reg(pins, TlmmReset, TlmmOutputEnable);
++	if (read_reg(pins, TlmmReset) != TlmmOutputEnable ||
++	    (read_reg(pins, TlmmReset + TlmmData) & TlmmOutputHigh)) {
++		printf("S3908 reset assertion failed\n");
++		return false;
++	}
++	IOSleep(20);
++	write_reg(pins, TlmmReset + TlmmData, TlmmOutputHigh);
++	IOSleep(200);
++	IOSleep(20);
++	uint32_t sda = read_reg(pins, TlmmData);
++	uint32_t scl = read_reg(pins, TlmmPinStride + TlmmData);
++	uint32_t reset = read_reg(pins, TlmmReset + TlmmData);
++	bool ready = (sda & scl & TlmmInputHigh) &&
++	    (reset & TlmmOutputHigh);
++	printf("S3908 pins: ready=%u sda=%x scl=%x reset=%x irq=%x\n",
++	    ready, sda, scl, reset, read_reg(pins, TlmmIrq + TlmmData));
++	return ready;
++}
++
++static void
++probe_once(bool hardware)
++{
++	if (!clocks_ready()) {
++		printf("S3908 failed stage=clocks\n");
++		return;
++	}
++	vm_offset_t engine = map_window(Se13Page);
++	if (!engine) {
++		printf("S3908 failed stage=engine-map\n");
++		return;
++	}
++	vm_offset_t pins = map_window(TlmmGpio36Page);
++	if (!pins) {
++		printf("S3908 failed stage=pins-map\n");
++		ml_io_unmap(engine, WindowSize);
++		return;
++	}
++	if (!start_sensor((void *)pins)) {
++		printf("S3908 failed stage=sensor-start\n");
++	} else if (!prepare_engine((void *)engine)) {
++		printf("S3908 failed stage=engine-preparation\n");
++	} else {
++		const GeniIo io = {read_reg, write_reg, (void *)engine};
++		const int result = hardware ?
++		    sm8250_touch_s3908_run(&io) :
++		    sm8250_touch_s3908_probe(&io);
++		printf("S3908 %s returned %d\n",
++		    hardware ? "hardware" : "probe", result);
++	}
++	ml_io_unmap(pins, WindowSize);
++	ml_io_unmap(engine, WindowSize);
++}
++
++static void
++probe_thread(void *unused, wait_result_t result)
++{
++	(void)result;
++	/* Let the host open the CDC-ACM console before the first report. */
++	IOSleep(2000);
++	probe_once(unused != NULL);
++	thread_terminate_self();
++}
++
++void sm8250_touch_probe_start(void);
++
++void
++sm8250_touch_probe_start(void)
++{
++	uint32_t probe = 0, hardware = 0;
++	thread_t worker;
++
++	if (!(PE_parse_boot_argn("sm8250-touch-probe", &probe,
++	    sizeof(probe)) && probe == 1)) {
++		probe = 0;
++	}
++	if (!(PE_parse_boot_argn("sm8250-touch-hardware", &hardware,
++	    sizeof(hardware)) && hardware == 1)) {
++		hardware = 0;
++	}
++	if (!probe && !hardware) {
++		return;
++	}
++	if (kernel_thread_start(probe_thread,
++	    (void *)(uintptr_t)hardware, &worker) == KERN_SUCCESS) {
++		thread_deallocate(worker);
++	} else {
++		printf("S3908 failed stage=thread\n");
++	}
++}
+--- /dev/null
++++ b/bsd/dev/Sm8250TouchS3908.c
+@@ -0,0 +1,1183 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++/*
++ * Synaptics S3908 touch controller on QUPv3 SE13, I2C address 0x4b.
++ *
++ * The transport is the small GeniI2c state machine; the TCM framing, payload
++ * layouts, report program, report decoder and contact tracker live in
++ * kebab_touch_tcm.c, which is the kernel copy of the host-tested module in the
++ * device package.  This file owns the TCM transactions, the bring-up policy
++ * and the bridge into the HID digitizer snapshot that NativeHidInput reads.
++ *
++ * The chip already runs its application firmware; nothing here downloads or
++ * rewrites it.  Boot arguments:
++ *
++ *   sm8250-touch-probe=1     identity and application information only
++ *   sm8250-touch-hardware=1  install the report program and poll reports
++ *   sm8250-touch-dump=1      print decoded contacts and reports
++ *
++ * Both modes are default-off, so a boot without either argument leaves the
++ * touch hardware, clocks, rails and pins exactly as they were.
++ */
++#include <kern/clock.h>
++#include <libkern/libkern.h>
++#include <pexpert/pexpert.h>
++#include <sys/systm.h>
++
++#include "GeniI2c.h"
++#include "Sm8250TouchS3908.h"
++
++#define KEBAB_TOUCH_KERNEL 1
++#include "kebab_touch_tcm.h"
++#include "kebab_tcm_wire.h"
++
++extern void IOSleep(unsigned milliseconds);
++
++/*
++ * Implemented by the force-loaded HID archive (package/Sm8250TouchHid.cpp).
++ * The weak fallback only lets the bootstrap kernel pass link before that
++ * archive exists; the archive's strong definition wins in the real kernel.
++ */
++__attribute__((weak)) void
++sm8250_touch_publish(unsigned count, const int *ids, const int *xs,
++    const int *ys)
++{
++	(void)count;
++	(void)ids;
++	(void)xs;
++	(void)ys;
++}
++
++enum {
++	S3908Address = 0x4b,
++	/* The HID snapshot coordinates: package/Sm8250TouchFrame.h SmTouchMaxX/Y.
++	 * NativeHidInput turns these into the 0..32767 digitizer range. */
++	S3908GlobalMaxX = 1439,
++	S3908GlobalMaxY = 3200,
++	S3908CommandAttempts = 80,
++	S3908CmdEnableReport = 0x05u,
++	S3908CmdExitDeepSleep = 0x2du,
++	S3908CmdNormalMode = 0x24u,
++	S3908CmdRunApplicationFirmware = 0x14u,
++	S3908CmdGetReportConfig = 0x25u,
++};
++
++typedef struct {
++	GeniIo boardIo;
++	GeniI2c bus;
++	uint8_t program[KEBAB_TCM_REPORT_CONFIG_MAX];
++	uint32_t program_len;
++	uint8_t report_config[KEBAB_TCM_REPORT_CONFIG_MAX];
++	uint32_t report_config_len;
++	uint32_t object_bits;
++	uint32_t max_x, max_y, max_objects;
++	kebab_tcm_app_info app;
++	int app_valid;
++	uint8_t mode;
++	kebab_tcm_tracker tracker;
++	uint32_t reports, downs, ups, bad_reports, bad_headers;
++	uint32_t bad_padding;
++	uint32_t published;
++	int verbose;
++	int vendor;
++	uint8_t last_header[KEBAB_TCM_HEADER_SIZE];
++	uint8_t last_payload[24];
++} S3908State;
++
++static S3908State g;
++
++/*
++ * The default touch report program from the OnePlus 8T mainline S3908 driver
++ * (syna_tcm_oncell).  The controller normally reports this layout through
++ * GET_TOUCH_REPORT_CONFIG; if that command yields no payload on a particular
++ * firmware revision, use the same layout as a fallback.
++ */
++static const uint8_t s3908_default_report_config[] = {
++	0x11, 0x08, 0x1e, 0x08, 0x0f, 0x01, 0x04, 0x01,
++	0x06, 0x04, 0x07, 0x04, 0x08, 0x0c, 0x09, 0x0c,
++	0x0a, 0x08, 0x0b, 0x08, 0x0c, 0x08, 0x0d, 0x10,
++	0x0e, 0x10, 0x03, 0x00,
++};
++
++static uint32_t
++s3908_read(void *context, uint32_t reg)
++{
++	S3908State *s = context;
++
++	return s->boardIo.read(s->boardIo.ctx, reg);
++}
++
++/* The firmware left the master IRQ unrouted.  Polling M_IRQ_STATUS still
++ * works, but the SE-level IRQ enable must stay clear or an unhandled level
++ * line is asserted to the GIC. */
++static void
++s3908_write(void *context, uint32_t reg, uint32_t value)
++{
++	S3908State *s = context;
++
++	if (reg != GENI_SE_IRQ_EN) {
++		s->boardIo.write(s->boardIo.ctx, reg, value);
++	}
++}
++
++static int
++s3908_wait(GeniI2c *bus, unsigned timeout_us)
++{
++	/* One transfer window, then bounded cancel and abort windows. */
++	for (unsigned window = 0; window < 3; ++window) {
++		const unsigned limit = window == 0 ? timeout_us : 20000u;
++
++		for (unsigned elapsed = 0; elapsed < limit; elapsed += 20u) {
++			const int state = geni_i2c_poll(bus);
++
++			if (state != GeniPending) {
++				return state;
++			}
++			delay(20);
++		}
++		geni_i2c_timeout(bus);
++	}
++	return GeniFailed;
++}
++
++static int
++s3908_wire_read(void *context, uint8_t *bytes, uint32_t length)
++{
++	GeniI2c *bus = context;
++
++	if (geni_i2c_start_read_direct(bus, bytes, length) != 0) {
++		return -1;
++	}
++	return s3908_wait(bus, 50000u) == GeniDone ? 0 : -1;
++}
++
++static int
++s3908_wire_write(void *context, const uint8_t *bytes, uint32_t length)
++{
++	GeniI2c *bus = context;
++
++	if (geni_i2c_start_write_bytes(bus, bytes, length) != 0) {
++		return -1;
++	}
++	return s3908_wait(bus, 50000u) == GeniDone ? 0 : -1;
++}
++
++/*
++ * Read one complete TCM message the way the newer S3908 firmware (Salami /
++ * OnePlus 9RT) expects: the first 64-byte transaction carries the header and
++ * the first 60 payload bytes, and any remainder is read as a5/03 continuation
++ * chunks.  Reading only the header and then the body causes this firmware to
++ * prepend a5/03 to the body (or replay a zero-length status forever), so the
++ * split read path is deliberately replaced here.
++ *
++ * Returns 1 for one message, 0 for an idle bus, -1 for a framing/I2C error.
++ */
++static int
++s3908_read_message(kebab_tcm_header *header, uint8_t *payload,
++    uint32_t capacity)
++{
++	uint8_t chunk[KEBAB_TCM_WIRE_CHUNK];
++	uint32_t have;
++	kebab_tcm_status status;
++
++	if (s3908_wire_read(&g.bus, chunk, sizeof(chunk)) != 0) {
++		return -1;
++	}
++	if (chunk[0] != KEBAB_TCM_MARKER) {
++		return 0;
++	}
++	status = kebab_tcm_header_parse(chunk, header);
++	if (status != KEBAB_TCM_OK || header->code > 0x1fu) {
++		return -1;
++	}
++	if (header->payload_len > capacity) {
++		return -1;
++	}
++	have = header->payload_len < sizeof(chunk) - 4 ?
++	    header->payload_len : sizeof(chunk) - 4;
++	memcpy(payload, chunk + 4, have);
++	while (have < header->payload_len) {
++		uint8_t body[KEBAB_TCM_WIRE_CHUNK];
++		uint32_t part = header->payload_len - have;
++
++		if (part > sizeof(body) - 3) {
++			part = sizeof(body) - 3;
++		}
++		if (s3908_wire_read(&g.bus, body, part + 2) != 0 ||
++		    body[0] != KEBAB_TCM_MARKER || body[1] != 0x03u) {
++			return -1;
++		}
++		memcpy(payload + have, body + 2, part);
++		have += part;
++	}
++	return 1;
++}
++
++/*
++ * Send one TCM command and wait for its answer.  A read answer is framed by
++ * its own four-byte a5/code/length header.  Command status bodies use the
++ * a5/03 continuation framing, while report bodies are read raw.  A status
++ * answer is accepted only when want_report is 0; a report is accepted only
++ * when it is that report id, so a queued touch report is never mistaken for a
++ * command answer.
++ */
++static int
++s3908_command(uint8_t cmd, const uint8_t *payload, uint32_t len,
++    uint8_t *resp, uint32_t resp_size, uint32_t *resp_len, uint8_t *resp_code,
++    uint8_t want_report, uint32_t min_payload)
++{
++	uint8_t out[KEBAB_TCM_REPORT_CONFIG_MAX + 3];
++	uint8_t scratch[KEBAB_TCM_MAX_PAYLOAD + 1];
++	uint32_t written;
++
++	memset(g.last_header, 0, sizeof(g.last_header));
++	memset(g.last_payload, 0, sizeof(g.last_payload));
++	written = kebab_tcm_build_command(out, sizeof(out), cmd, payload, len);
++	if (written == 0) {
++		printf("S3908 command 0x%02x: %u payload byte(s) do not fit\n",
++		    cmd, len);
++		return -1;
++	}
++	if (kebab_tcm_wire_command(out, written, s3908_wire_write,
++	    &g.bus) != 0) {
++		printf("S3908 command 0x%02x: write failed error=%u\n", cmd,
++		    (unsigned)g.bus.error);
++		return -1;
++	}
++
++	for (unsigned attempt = 0; attempt < S3908CommandAttempts; attempt++) {
++		kebab_tcm_header header;
++		kebab_tcm_status status;
++		uint32_t copy;
++		int read_result;
++
++		read_result = s3908_read_message(&header, scratch,
++		    sizeof(scratch));
++		if (read_result <= 0) {
++			delay(5000);
++			continue;
++		}
++		g.last_header[0] = KEBAB_TCM_MARKER;
++		g.last_header[1] = header.code;
++		g.last_header[2] = (uint8_t)(header.payload_len & 0xff);
++		g.last_header[3] = (uint8_t)(header.payload_len >> 8);
++		{
++			uint32_t dump = header.payload_len <
++			    sizeof(g.last_payload) ? header.payload_len :
++			    sizeof(g.last_payload);
++
++			if (dump != 0) {
++				memcpy(g.last_payload, scratch, dump);
++			}
++		}
++		if (header.code == 0x03u || header.code == 0x00u ||
++		    header.code == 0x02u) {
++			delay(5000);
++			continue;
++		}
++		if (want_report == 0 && min_payload != 0 &&
++		    header.code == 0x01u && header.payload_len == 0) {
++			if (g.verbose) {
++				printf("S3908 command 0x%02x: skipping empty "
++				    "status\n", cmd);
++			}
++			delay(5000);
++			continue;
++		}
++		if (want_report != 0) {
++			if (header.code < KEBAB_TCM_REPORT_IDENTIFY) {
++				printf("S3908 command 0x%02x: status 0x%02x "
++				    "(%u byte(s)) arrived before report 0x%02x; "
++				    "reading next message\n", cmd, header.code,
++				    header.payload_len, want_report);
++				delay(5000);
++				continue;
++			}
++			status = kebab_tcm_expect_report(&header, want_report);
++		} else {
++			if (header.code >= KEBAB_TCM_REPORT_IDENTIFY) {
++				/* A touch report queued before the command answer. */
++				if (g.verbose) {
++					printf("S3908 command 0x%02x: skipping "
++					    "report 0x%02x, %u byte(s)\n", cmd,
++					    header.code, header.payload_len);
++				}
++				delay(5000);
++				continue;
++			}
++			status = kebab_tcm_expect_status(&header);
++		}
++		if (status != KEBAB_TCM_OK) {
++			printf("S3908 command 0x%02x: answer 0x%02x is not the "
++			    "expected one (%s)\n", cmd, header.code,
++			    kebab_tcm_status_name(status));
++			delay(5000);
++			continue;
++		}
++		*resp_code = header.code;
++		copy = header.payload_len;
++		if (copy > resp_size) {
++			copy = resp_size;
++		}
++		if (copy != 0 && resp != NULL) {
++			memcpy(resp, scratch, copy);
++		}
++		if (resp_len != NULL) {
++			*resp_len = copy;
++		}
++		return 0;
++	}
++	printf("S3908 command 0x%02x: no usable answer after %u attempts\n",
++	    cmd, S3908CommandAttempts);
++	return -1;
++}
++
++static void
++s3908_simple_command(uint8_t cmd, const char *name, const uint8_t *payload,
++    uint32_t length)
++{
++	uint8_t resp[8];
++	uint32_t resp_len = 0;
++	uint8_t code = 0;
++
++	if (s3908_command(cmd, payload, length, resp, sizeof(resp), &resp_len,
++	    &code, 0, 0) != 0) {
++		printf("S3908 %s: no answer; continuing\n", name);
++		return;
++	}
++	printf("S3908 %s: code 0x%02x, %u byte(s)\n", name, code, resp_len);
++}
++
++static const char *
++s3908_mode_name(uint32_t mode)
++{
++	switch (mode) {
++	case KEBAB_TCM_MODE_APPLICATION:
++		return "application";
++	case KEBAB_TCM_MODE_HOST_DOWNLOAD:
++		return "host download";
++	case KEBAB_TCM_MODE_BOOTLOADER:
++		return "bootloader";
++	case KEBAB_TCM_MODE_TDDI_BOOTLOADER:
++		return "TDDI bootloader";
++	case KEBAB_TCM_MODE_PRODUCTION_TEST:
++		return "production test";
++	default:
++		return "unknown";
++	}
++}
++
++/*
++ * The newer firmware queues its identify report after reset; it is not an
++ * answer to a command.  Read and discard startup status/report messages until
++ * report 0x10 appears.  No write is issued here.
++ */
++static int
++s3908_wait_identify(uint8_t *resp, uint32_t resp_size, uint32_t *resp_len,
++    uint8_t *resp_code)
++{
++	for (unsigned n = 0; n < 20; ++n) {
++		uint8_t payload[KEBAB_TCM_MAX_PAYLOAD + 1];
++		kebab_tcm_header header;
++		uint32_t copy;
++		int read_result;
++
++		read_result = s3908_read_message(&header, payload,
++		    sizeof(payload));
++		if (read_result <= 0) {
++			IOSleep(10);
++			continue;
++		}
++		if (header.code == 0x00u || header.code == 0x02u ||
++		    header.code == 0x03u) {
++			IOSleep(10);
++			continue;
++		}
++		if (g.verbose) {
++			printf("S3908 startup message 0x%02x, %u byte(s)\n",
++			    header.code, header.payload_len);
++		}
++		if (header.code == KEBAB_TCM_REPORT_IDENTIFY) {
++			copy = header.payload_len;
++			if (copy > resp_size) {
++				copy = resp_size;
++			}
++			if (copy != 0 && resp != NULL) {
++				memcpy(resp, payload, copy);
++			}
++			if (resp_len != NULL) {
++				*resp_len = copy;
++			}
++			if (resp_code != NULL) {
++				*resp_code = header.code;
++			}
++			return 0;
++		}
++		IOSleep(10);
++	}
++	return -1;
++}
++
++static int
++s3908_identify_failed(void)
++{
++	printf("S3908 identify: no answer from the controller "
++	    "(last header %02x %02x %02x %02x)\n",
++	    g.last_header[0], g.last_header[1], g.last_header[2],
++	    g.last_header[3]);
++	printf("S3908 identify: last payload");
++	for (unsigned i = 0; i < sizeof(g.last_payload); ++i) {
++		printf(" %02x", g.last_payload[i]);
++	}
++	printf("\n");
++	return -1;
++}
++
++static int
++s3908_identify(void)
++{
++	uint8_t resp[KEBAB_TCM_MAX_PAYLOAD];
++	uint32_t len = 0;
++	uint8_t code = 0;
++	kebab_tcm_identify id;
++
++	if (g.vendor) {
++		if (s3908_command(KEBAB_TCM_CMD_IDENTIFY, NULL, 0, resp,
++		    sizeof(resp), &len, &code, 0, 1) != 0) {
++			return s3908_identify_failed();
++		}
++		printf("S3908 identify: response 0x%02x, %u payload byte(s)\n",
++		    code, len);
++	} else if (s3908_wait_identify(resp, sizeof(resp), &len, &code) ==
++	    0) {
++		printf("S3908 identify: queued report 0x%02x, %u payload "
++		    "byte(s)\n", code, len);
++	} else if (s3908_command(KEBAB_TCM_CMD_IDENTIFY, NULL, 0, resp,
++	    sizeof(resp), &len, &code, KEBAB_TCM_REPORT_IDENTIFY, 0) != 0) {
++		return s3908_identify_failed();
++	} else {
++		printf("S3908 identify: report 0x%02x, %u payload byte(s)\n",
++		    code, len);
++	}
++	if (kebab_tcm_parse_identify(resp, len, &id) != KEBAB_TCM_OK) {
++		printf("S3908 identify: %u byte(s) do not carry a vendor "
++		    "identification\n", len);
++		return -1;
++	}
++	g.mode = id.mode;
++	printf("S3908 identify: part \"%s\" version 0x%02x mode 0x%02x (%s)\n",
++	    id.part, id.version, id.mode, s3908_mode_name(id.mode));
++	if (id.build_known) {
++		printf("S3908 identify: build 0x%08x\n", id.build);
++	}
++	if (id.mode != KEBAB_TCM_MODE_APPLICATION) {
++		printf("S3908 identify: controller is not in application mode; "
++		    "no firmware download is implemented\n");
++		return -1;
++	}
++	return 0;
++}
++
++static void
++s3908_boot_info(void)
++{
++	uint8_t resp[40];
++	uint32_t len = 0;
++	uint8_t code = 0;
++
++	if (s3908_command(KEBAB_TCM_CMD_GET_BOOT_INFO, NULL, 0, resp,
++	    sizeof(resp), &len, &code, 0, 0) != 0) {
++		return;
++	}
++	printf("S3908 boot info: code 0x%02x, %u byte(s)\n", code, len);
++	if (len >= 2) {
++		printf("S3908 boot info: version 0x%02x status 0x%02x%s\n",
++		    resp[0], resp[1],
++		    resp[1] == 0 ? " (OK)" : " (not OK)");
++	}
++}
++
++static void
++s3908_app_info(void)
++{
++	uint8_t resp[KEBAB_TCM_MAX_PAYLOAD];
++	uint32_t len = 0;
++	uint8_t code = 0;
++	kebab_tcm_app_info app;
++
++	g.app_valid = 0;
++	if (s3908_command(KEBAB_TCM_CMD_GET_APP_INFO, NULL, 0, resp,
++	    sizeof(resp), &len, &code, 0, 1) != 0) {
++		printf("S3908 app info: no answer; using the device tree "
++		    "geometry 1079x2399 and 10 objects\n");
++		return;
++	}
++	printf("S3908 app info: code 0x%02x, %u byte(s)\n", code, len);
++	if (kebab_tcm_parse_app_info(resp, len, &app) != KEBAB_TCM_OK) {
++		printf("S3908 app info: %u byte(s) is short of the 46-byte "
++		    "vendor struct; using the fallback geometry\n", len);
++		return;
++	}
++	g.app = app;
++	g.app_valid = 1;
++	printf("S3908 app info: status 0x%04x max_x %u max_y %u objects %u "
++	    "report config max %u payload max %u\n", app.status, app.max_x,
++	    app.max_y, app.max_objects, app.max_touch_report_config_size,
++	    app.max_touch_report_payload_size);
++	if (app.status != 0) {
++		printf("S3908 app info: application status is not OK; the "
++		    "controller may still be booting\n");
++	}
++}
++
++static int
++s3908_set_report_config(void)
++{
++	uint8_t program[KEBAB_TCM_REPORT_CONFIG_MAX];
++	uint8_t payload[KEBAB_TCM_REPORT_CONFIG_MAX];
++	uint8_t resp[8];
++	uint32_t firmware_max = 0;
++
++	if (g.app_valid) {
++		firmware_max = g.app.max_touch_report_config_size;
++		if (firmware_max > KEBAB_TCM_REPORT_CONFIG_MAX) {
++			firmware_max = 0;
++		}
++	}
++	for (unsigned attempt = 0; attempt < 2; ++attempt) {
++		uint32_t program_len;
++		uint32_t payload_len;
++		uint32_t len = 0;
++		uint8_t code = 0;
++
++		program_len = kebab_tcm_program_build(program,
++		    sizeof(program), attempt == 0);
++		if (program_len == 0) {
++			printf("S3908 report config: program does not fit\n");
++			return -1;
++		}
++		payload_len = kebab_tcm_report_payload_build(payload,
++		    sizeof(payload), program, program_len, firmware_max);
++		if (payload_len == 0) {
++			printf("S3908 report config: the %u-byte program does "
++			    "not fit the controller's %u-byte buffer%s\n",
++			    program_len, firmware_max,
++			    attempt == 0 ? "; retrying without pressure" : "");
++			continue;
++		}
++		printf("S3908 report config: program %u bytes, %u bits/contact, "
++		    "%u bytes sent%s\n", program_len,
++		    kebab_tcm_program_object_bits(program, program_len),
++		    payload_len, attempt == 0 ? " (with pressure)" :
++		    " (vendor program)");
++		if (s3908_command(KEBAB_TCM_CMD_SET_REPORT_CONFIG, payload,
++		    payload_len, resp, sizeof(resp), &len, &code, 0, 0) != 0) {
++			printf("S3908 report config: command did not complete\n");
++			return -1;
++		}
++		printf("S3908 report config: answered 0x%02x, %u byte(s)\n",
++		    code, len);
++		if (code == KEBAB_TCM_STATUS_OK) {
++			memcpy(g.program, program, program_len);
++			g.program_len = program_len;
++			g.object_bits = kebab_tcm_program_object_bits(program,
++			    program_len);
++			printf("S3908 report config: accepted, %u bits/contact\n",
++			    g.object_bits);
++			return 0;
++		}
++		delay(10000);
++	}
++	printf("S3908 report config: neither report program was accepted\n");
++	return -1;
++}
++
++static int
++s3908_get_report_config(void)
++{
++	uint8_t resp[KEBAB_TCM_MAX_PAYLOAD];
++	uint32_t len = 0;
++	uint8_t code = 0;
++	uint32_t copy;
++
++	if (s3908_command(S3908CmdGetReportConfig, NULL, 0, resp,
++	    sizeof(resp), &len, &code, 0, 1) != 0) {
++		printf("S3908 get report config: no answer; using built-in "
++		    "default layout\n");
++		goto fallback;
++	}
++	printf("S3908 report config: code 0x%02x, %u byte(s)\n", code, len);
++	copy = len;
++	if (copy > sizeof(g.report_config)) {
++		copy = sizeof(g.report_config);
++	}
++	if (copy != 0) {
++		memcpy(g.report_config, resp, copy);
++	} else {
++		printf("S3908 report config: empty; using built-in default "
++		    "layout\n");
++		goto fallback;
++	}
++	g.report_config_len = copy;
++	if (g.verbose) {
++		printf("S3908 report config bytes:");
++		for (uint32_t i = 0; i < copy && i < 40; ++i) {
++			printf(" %02x", resp[i]);
++		}
++		printf("\n");
++	}
++	return 0;
++
++fallback:
++	memset(g.report_config, 0, sizeof(g.report_config));
++	memcpy(g.report_config, s3908_default_report_config,
++	    sizeof(s3908_default_report_config));
++	g.report_config_len = sizeof(g.report_config);
++	return 0;
++}
++
++static int
++s3908_configure_report(void)
++{
++	const uint8_t report = (uint8_t)KEBAB_TCM_REPORT_TOUCH;
++
++	if (s3908_set_report_config() != 0) {
++		return -1;
++	}
++	/* The newer firmware needs time to apply a report program before the
++	 * report enable is accepted. */
++	IOSleep(80);
++	s3908_simple_command(S3908CmdEnableReport, "enable report", &report, 1);
++	return 0;
++}
++
++static void
++s3908_publish(void)
++{
++	int ids[10], xs[10], ys[10];
++	unsigned count = 0;
++
++	for (unsigned i = 0; i < KEBAB_TCM_MAX_OBJECTS && count < 10; ++i) {
++		kebab_tcm_point point;
++
++		if (!(g.tracker.active & (1u << i))) {
++			continue;
++		}
++		point = kebab_tcm_transform(g.tracker.last_x[i],
++		    g.tracker.last_y[i], g.max_x, g.max_y);
++		ids[count] = (int)(i + 1);
++		xs[count] = (int)(((uint64_t)point.logical_x *
++		    S3908GlobalMaxX + (KEBAB_TCM_LOGICAL_W - 1) / 2) /
++		    (KEBAB_TCM_LOGICAL_W - 1));
++		ys[count] = (int)(((uint64_t)point.logical_y *
++		    S3908GlobalMaxY + (KEBAB_TCM_LOGICAL_H - 1) / 2) /
++		    (KEBAB_TCM_LOGICAL_H - 1));
++		count++;
++	}
++	g.published++;
++	sm8250_touch_publish(count, ids, xs, ys);
++}
++
++static void __attribute__((unused))
++s3908_vendor_report(const uint8_t *payload, uint32_t len)
++{
++	enum { Base = 31, Slots = 10 };
++	uint16_t previous = g.tracker.active;
++	uint16_t active = 0;
++	uint16_t xs[Slots] = {0}, ys[Slots] = {0};
++	uint32_t objects;
++
++	if (len < Base) {
++		if (g.bad_reports++ < 8) {
++			printf("S3908 vendor report too short (%u byte(s))\n",
++			    len);
++		}
++		return;
++	}
++	objects = (len - Base) / 5u;
++	if (objects > Slots) {
++		objects = Slots;
++	}
++	for (uint32_t i = 0; i < objects; ++i) {
++		const uint8_t *o = payload + Base + 5u * i;
++		const uint32_t index = o[0] & 0x0fu;
++		const uint32_t cls = o[0] >> 4;
++		uint32_t x, y;
++
++		if (index >= Slots || cls == 0) {
++			continue;
++		}
++		x = (uint32_t)o[1] | ((uint32_t)o[2] << 8);
++		y = (uint32_t)o[3] | ((uint32_t)o[4] << 8);
++		if (x > g.max_x) {
++			x = g.max_x;
++		}
++		if (y > g.max_y) {
++			y = g.max_y;
++		}
++		active |= (uint16_t)(1u << index);
++		xs[index] = (uint16_t)x;
++		ys[index] = (uint16_t)y;
++	}
++	for (uint32_t i = 0; i < Slots; ++i) {
++		const bool was = (previous & (1u << i)) != 0;
++		const bool now = (active & (1u << i)) != 0;
++
++		if (now) {
++			if (!was) {
++				if (g.downs++ < 64 || g.verbose) {
++					printf("S3908 vendor down slot=%u "
++					    "x=%u y=%u\n", i, xs[i], ys[i]);
++				}
++			} else if (g.verbose) {
++				printf("S3908 vendor move slot=%u x=%u y=%u\n",
++				    i, xs[i], ys[i]);
++			}
++		} else if (was) {
++			if (g.ups++ < 64 || g.verbose) {
++				printf("S3908 vendor up slot=%u x=%u y=%u\n",
++				    i, g.tracker.last_x[i],
++				    g.tracker.last_y[i]);
++			}
++		}
++	}
++	g.tracker.active = active;
++	for (uint32_t i = 0; i < Slots; ++i) {
++		if (active & (1u << i)) {
++			g.tracker.last_x[i] = xs[i];
++			g.tracker.last_y[i] = ys[i];
++		}
++	}
++	g.reports++;
++	if (active != 0 || previous != 0) {
++		s3908_publish();
++	}
++	if (g.verbose || (g.reports % 200u) == 0) {
++		printf("S3908 vendor reports=%u published=%u active=%x "
++		    "objects=%u\n", g.reports, g.published, active, objects);
++	}
++}
++
++static void
++s3908_process_report(const kebab_tcm_report *report)
++{
++	kebab_tcm_event events[2 * KEBAB_TCM_MAX_OBJECTS];
++	uint32_t count;
++	uint16_t prev_active;
++
++	prev_active = g.tracker.active;
++	count = kebab_tcm_track(&g.tracker, report, events,
++	    sizeof(events) / sizeof(events[0]));
++	for (uint32_t i = 0; i < count; ++i) {
++		const kebab_tcm_event *event = &events[i];
++		kebab_tcm_point point = kebab_tcm_transform(event->raw_x,
++		    event->raw_y, g.max_x, g.max_y);
++
++		if (event->phase == KEBAB_TCM_PHASE_DOWN) {
++			if (g.downs++ < 64 || g.verbose) {
++				printf("S3908 down slot=%u x=%u y=%u z=%u "
++				    "logical=%d,%d\n", event->slot,
++				    event->raw_x, event->raw_y, event->pressure,
++				    point.logical_x, point.logical_y);
++			}
++		} else if (event->phase == KEBAB_TCM_PHASE_UP) {
++			if (g.ups++ < 64 || g.verbose) {
++				printf("S3908 up slot=%u x=%u y=%u\n",
++				    event->slot, event->raw_x, event->raw_y);
++			}
++		} else if (g.verbose) {
++			printf("S3908 move slot=%u x=%u y=%u z=%u\n",
++			    event->slot, event->raw_x, event->raw_y,
++			    event->pressure);
++		}
++	}
++	g.reports++;
++	if (count != 0 || prev_active != 0) {
++		s3908_publish();
++	}
++	if (g.verbose || (g.reports % 200u) == 0) {
++		printf("S3908 reports=%u published=%u active=%x objects=%u\n",
++		    g.reports, g.published, g.tracker.active, report->objects);
++	}
++}
++
++static int
++s3908_report_bits(const uint8_t *report, uint32_t report_bits,
++    uint32_t offset, uint32_t num_bits, uint32_t *value)
++{
++	uint32_t result = 0;
++	uint32_t remaining = num_bits;
++	uint32_t bit = offset & 7u;
++	uint32_t byte = offset >> 3;
++
++	if (num_bits == 0 || num_bits > 32 ||
++	    offset + num_bits > report_bits) {
++		return -1;
++	}
++	while (remaining != 0) {
++		uint32_t available = 8u - bit;
++		uint32_t take = available < remaining ? available : remaining;
++		uint8_t mask = (uint8_t)((1u << take) - 1u);
++		uint8_t data = (uint8_t)(report[byte] >> bit) & mask;
++
++		result |= (uint32_t)data << (num_bits - remaining);
++		remaining -= take;
++		byte++;
++		bit = 0;
++	}
++	*value = result;
++	return 0;
++}
++
++enum {
++	S3908ReportXWidth = 11,
++	S3908ReportYWidth = 12,
++	S3908ReportTx = 13,
++	S3908ReportRx = 14,
++	S3908ReportButtons = 15,
++	S3908ReportFrameRate = 17,
++	S3908ReportCode30 = 30,
++};
++
++static int
++s3908_parse_default_report(const uint8_t *payload, uint32_t len,
++    kebab_tcm_report *out)
++{
++	struct {
++		uint8_t status;
++		uint16_t x, y;
++		uint8_t z;
++	} contact[KEBAB_TCM_MAX_OBJECTS];
++	uint32_t config_pos = 0;
++	uint32_t offset = 0;
++	uint32_t foreach_start = 0;
++	uint32_t report_bits = len * 8u;
++	uint32_t obj = 0;
++	uint32_t max_objects = g.max_objects;
++
++	if (max_objects == 0 || max_objects > KEBAB_TCM_MAX_OBJECTS) {
++		max_objects = KEBAB_TCM_MAX_OBJECTS;
++	}
++	memset(contact, 0, sizeof(contact));
++	memset(out, 0, sizeof(*out));
++	while (config_pos < g.report_config_len) {
++		const uint8_t code = g.report_config[config_pos++];
++		uint32_t value = 0;
++		uint32_t num_bits = 0;
++
++		switch (code) {
++		case KEBAB_TCM_TOUCH_END:
++			goto done;
++		case KEBAB_TCM_TOUCH_FOREACH_ACTIVE_OBJECT:
++		case KEBAB_TCM_TOUCH_FOREACH_OBJECT:
++			obj = 0;
++			foreach_start = config_pos;
++			if (offset >= report_bits) {
++				goto done;
++			}
++			break;
++		case KEBAB_TCM_TOUCH_FOREACH_END:
++			if (offset < report_bits) {
++				config_pos = foreach_start;
++			}
++			break;
++		case KEBAB_TCM_TOUCH_PAD_TO_NEXT_BYTE:
++			offset = (offset + 7u) & ~7u;
++			break;
++		case KEBAB_TCM_TOUCH_OBJECT_N_INDEX:
++		case KEBAB_TCM_TOUCH_OBJECT_N_CLASSIFICATION:
++		case KEBAB_TCM_TOUCH_OBJECT_N_X_POSITION:
++		case KEBAB_TCM_TOUCH_OBJECT_N_Y_POSITION:
++		case KEBAB_TCM_TOUCH_OBJECT_N_Z:
++		case S3908ReportXWidth:
++		case S3908ReportYWidth:
++		case S3908ReportTx:
++		case S3908ReportRx:
++		case S3908ReportButtons:
++		case S3908ReportFrameRate:
++		case S3908ReportCode30:
++			if (config_pos >= g.report_config_len) {
++				return -1;
++			}
++			num_bits = g.report_config[config_pos++];
++			if (s3908_report_bits(payload, report_bits, offset,
++			    num_bits, &value) != 0) {
++				return -1;
++			}
++			if (code == KEBAB_TCM_TOUCH_OBJECT_N_INDEX) {
++				obj = value;
++			} else if (code ==
++			    KEBAB_TCM_TOUCH_OBJECT_N_CLASSIFICATION) {
++				if (obj < max_objects) {
++					contact[obj].status = (uint8_t)value;
++				}
++			} else if (code ==
++			    KEBAB_TCM_TOUCH_OBJECT_N_X_POSITION) {
++				if (obj < max_objects) {
++					contact[obj].x = (uint16_t)value;
++				}
++			} else if (code ==
++			    KEBAB_TCM_TOUCH_OBJECT_N_Y_POSITION) {
++				if (obj < max_objects) {
++					contact[obj].y = (uint16_t)value;
++				}
++			} else if (code == KEBAB_TCM_TOUCH_OBJECT_N_Z) {
++				if (obj < max_objects) {
++					contact[obj].z = (uint8_t)value;
++				}
++			}
++			offset += num_bits;
++			break;
++		default:
++			return -1;
++		}
++	}
++
++done:
++	for (uint32_t i = 0; i < max_objects; ++i) {
++		kebab_tcm_object *object;
++
++		if (contact[i].status != KEBAB_TCM_CLASS_FINGER &&
++		    contact[i].status != KEBAB_TCM_CLASS_GLOVED_FINGER) {
++			continue;
++		}
++		if (out->objects >= KEBAB_TCM_MAX_OBJECTS) {
++			break;
++		}
++		object = &out->object[out->objects++];
++		object->index = (uint8_t)i;
++		object->classification = contact[i].status;
++		object->x = contact[i].x;
++		object->y = contact[i].y;
++		object->z = contact[i].z;
++	}
++	out->payload_bits = report_bits;
++	out->bits = offset;
++	return 0;
++}
++
++static void
++s3908_default_report(const uint8_t *payload, uint32_t len)
++{
++	kebab_tcm_report report;
++
++	if (s3908_parse_default_report(payload, len, &report) != 0) {
++		if (g.bad_reports++ < 8) {
++			printf("S3908 report of %u byte(s) does not match the "
++			    "chip's report config\n", len);
++		}
++		return;
++	}
++	s3908_process_report(&report);
++}
++
++static void
++s3908_report(const uint8_t *payload, uint32_t len)
++{
++	kebab_tcm_report report;
++	kebab_tcm_status status;
++
++	status = kebab_tcm_decode_report(g.program, g.program_len, payload,
++	    len, g.max_objects, &report);
++	if (status != KEBAB_TCM_OK || report.truncated_nonzero != 0) {
++		if (g.bad_reports++ < 8) {
++			printf("S3908 report of %u byte(s) discarded (%s, "
++			    "%u trailing bits)\n", len,
++			    kebab_tcm_status_name(status),
++			    report.truncated_bits);
++		}
++		return;
++	}
++	s3908_process_report(&report);
++}
++
++static int
++s3908_poll_once(void)
++{
++	uint8_t payload[KEBAB_TCM_MAX_PAYLOAD + 1];
++	kebab_tcm_header header;
++	int read_result;
++
++	read_result = s3908_read_message(&header, payload,
++	    sizeof(payload));
++	if (read_result == 0) {
++		/* No message queued: the normal idle answer. */
++		return 0;
++	}
++	if (read_result < 0) {
++		if (g.bad_headers++ < 8) {
++			printf("S3908 no valid message\n");
++		}
++		return -1;
++	}
++	if (header.code == 0x00u || header.code == 0x02u ||
++	    header.code == 0x03u) {
++		return 0;
++	}
++	if (header.code == KEBAB_TCM_REPORT_TOUCH) {
++		if (g.verbose) {
++			printf("S3908 touch report %u byte(s)\n",
++			    header.payload_len);
++		}
++		if (g.vendor) {
++			s3908_default_report(payload, header.payload_len);
++		} else {
++			s3908_report(payload, header.payload_len);
++		}
++	} else if (header.code == KEBAB_TCM_REPORT_IDENTIFY) {
++		printf("S3908 spontaneous identify (%u bytes); re-installing "
++		    "report config\n", header.payload_len);
++		if (g.tracker.active != 0) {
++			g.tracker.active = 0;
++			s3908_publish();
++		}
++		if (g.vendor) {
++			(void)s3908_get_report_config();
++		} else {
++			(void)s3908_configure_report();
++		}
++	} else if (header.code == KEBAB_TCM_REPORT_STATUS) {
++		if (g.verbose) {
++			printf("S3908 status report %u byte(s)\n",
++			    header.payload_len);
++		}
++	} else if (g.verbose && header.code > 0x0fu) {
++		printf("S3908 message 0x%02x %u byte(s)\n", header.code,
++		    header.payload_len);
++	}
++	return 1;
++}
++
++static int
++s3908_prepare(const GeniIo *io)
++{
++	uint32_t config = 0;
++
++	memset(&g, 0, sizeof(g));
++	g.boardIo = *io;
++	if (geni_i2c_prepare(&g.bus, &(GeniIo){
++	    s3908_read, s3908_write, &g }, S3908Address, &config) != 0) {
++		printf("S3908: engine is not an I2C GENI at 0x%03x\n",
++		    S3908Address);
++		return -1;
++	}
++	printf("S3908: GENI config=0x%08x address=0x%02x\n", config,
++	    S3908Address);
++	g.max_x = KEBAB_TCM_SENSOR_MAX_X;
++	g.max_y = KEBAB_TCM_SENSOR_MAX_Y;
++	g.max_objects = KEBAB_TCM_MAX_OBJECTS;
++	g.verbose = 0;
++	g.vendor = 0;
++	{
++		uint32_t verbose = 0;
++		if (PE_parse_boot_argn("sm8250-touch-dump", &verbose,
++		    sizeof(verbose)) && verbose != 0) {
++			g.verbose = 1;
++		}
++	}
++	{
++		uint32_t vendor = 0;
++		if (PE_parse_boot_argn("sm8250-touch-vendor", &vendor,
++		    sizeof(vendor)) && vendor != 0) {
++			g.vendor = 1;
++		}
++	}
++	return 0;
++}
++
++static int
++s3908_init_common(int hardware)
++{
++	int identified;
++
++	if (g.vendor) {
++		s3908_simple_command(S3908CmdRunApplicationFirmware,
++		    "run application firmware", NULL, 0);
++		IOSleep(20);
++	}
++	identified = s3908_identify() == 0;
++
++	if (!identified) {
++		printf("S3908 identify failed; requesting app info for "
++		    "diagnostics\n");
++	}
++	if (!g.vendor) {
++		s3908_simple_command(S3908CmdExitDeepSleep, "exit deep sleep",
++		    NULL, 0);
++		IOSleep(50);
++		s3908_boot_info();
++	}
++	s3908_app_info();
++	if (!identified) {
++		if (!g.app_valid || g.app.status != 0) {
++			printf("S3908: identify unavailable and app info is not "
++			    "valid; refusing to continue\n");
++			return -1;
++		}
++		g.mode = KEBAB_TCM_MODE_APPLICATION;
++		printf("S3908: identify unavailable; app info confirms "
++		    "application mode, continuing\n");
++	}
++	if (g.app_valid) {
++		if (g.app.max_x != 0 && g.app.max_x <= KEBAB_TCM_SENSOR_LIMIT) {
++			g.max_x = g.app.max_x;
++		}
++		if (g.app.max_y != 0 && g.app.max_y <= KEBAB_TCM_SENSOR_LIMIT) {
++			g.max_y = g.app.max_y;
++		}
++		if (g.app.max_objects != 0 &&
++		    g.app.max_objects <= KEBAB_TCM_MAX_OBJECTS) {
++			g.max_objects = g.app.max_objects;
++		}
++	}
++	printf("S3908 geometry: sensor %u x %u, %u objects\n", g.max_x,
++	    g.max_y, g.max_objects);
++	if (!hardware) {
++		printf("S3908 probe complete\n");
++		return 0;
++	}
++	if (!g.app_valid) {
++		printf("S3908: no application information; refusing to install "
++		    "a report program\n");
++		return -1;
++	}
++	if (g.vendor) {
++		if (s3908_get_report_config() != 0) {
++			return -1;
++		}
++	} else {
++		if (s3908_configure_report() != 0) {
++			return -1;
++		}
++	}
++	return 0;
++}
++
++int
++sm8250_touch_s3908_probe(const GeniIo *io)
++{
++	if (s3908_prepare(io) != 0) {
++		return -1;
++	}
++	return s3908_init_common(0);
++}
++
++int
++sm8250_touch_s3908_run(const GeniIo *io)
++{
++	if (s3908_prepare(io) != 0) {
++		return -1;
++	}
++	if (s3908_init_common(1) != 0) {
++		return -1;
++	}
++	printf("S3908 polling for reports\n");
++	for (;;) {
++		const int result = s3908_poll_once();
++
++		if (result < 0) {
++			IOSleep(20);
++		} else {
++			IOSleep(5);
++		}
++	}
++}
+--- /dev/null
++++ b/bsd/dev/Sm8250TouchS3908.h
+@@ -0,0 +1,20 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++#ifndef SM8250_TOUCH_S3908_H
++#define SM8250_TOUCH_S3908_H
++
++#include "GeniI2c.h"
++
++/*
++ * Probe the S3908 TCM application and print its identity and report geometry.
++ * The bus is already clocked and the controller is powered and out of reset.
++ * Returns 0 when the controller answered in application mode.
++ */
++int sm8250_touch_s3908_probe(const GeniIo *io);
++
++/*
++ * Full bring-up: probe, read the application information, install the touch
++ * report program and poll reports forever.  Only returns on failure.
++ */
++int sm8250_touch_s3908_run(const GeniIo *io);
++
++#endif /* SM8250_TOUCH_S3908_H */
