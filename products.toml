@@ -90,11 +90,11 @@ roots = [
 
 [product.releases.ipados17.legacy_adapter]
 legacy_scripts_root = "external/unixnu/scripts"
-script_overlays = ["external/unixnu-kebab/scripts"]
+script_overlays = ["external/unixnu-kebab/scripts", "device/oneplus/kebab/scripts"]
 xnu_work_rel = ".cache/xnu-work"
 device_dir_rel = "external/unixnu-kebab"
 os_profile_rel = "profiles/os/ipados-17.7.11-21H461/profile.toml"
-bootstrap_command = ["bash", "scripts/build-xnu-4k-baseline.sh"]
+bootstrap_command = ["bash", "scripts/kebab-xnu-build.sh"]
 bootstrap_required_outputs = [
     "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/osfmk/DEVELOPMENT/startup.o.json",
     "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/link.filelist",
@@ -104,7 +104,7 @@ bootstrap_required_any_of = [[
     ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/kern/clock.h",
 ]]
 pre_archive_scripts = ["scripts/prepare-storage-headers.py"]
-link_command = ["bash", "scripts/build-xnu-4k-baseline.sh"]
+link_command = ["bash", "scripts/kebab-xnu-build.sh"]
 raw_kernel_output = "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/mach.development.kebab"
 prelink_enabled = true
 

@@ -14,7 +14,7 @@ YouNiXNU build flow.
 | L1 config | Verified | `lunch uni_kebab-ipados17-reference`; `m nothing` |
 | L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
-| L4 kernel | Pending | Linux XNU toolchain install and the final legacy-adapter kernel build are in progress |
+| L4 kernel | In progress | Toolchain ready; real build reached XNU compile after a fresh-tree object-directory fix |
 | L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
 | L5 package/boot | Blocked on Data seed | The original `21H461-trustcache.bundle` was regenerated from the IPSW and is staged; `kebab-data-seed.dbr` is still missing |
 
@@ -57,6 +57,15 @@ m kernel
 m --dry-run package
 m package
 ```
+
+### Fresh-tree legacy build wrapper
+
+The legacy `build-xnu-4k-baseline.sh` writes its owner-data mode stamp into
+`build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/` before XNU creates that
+directory.  The refactored adapter uses a fresh isolated legacy tree, so the
+build failed on the missing directory.  `scripts/kebab-xnu-build.sh`
+pre-creates it and then delegates to the original script; both
+`bootstrap_command` and `link_command` use the wrapper.
 
 ## Local payload inputs
 
