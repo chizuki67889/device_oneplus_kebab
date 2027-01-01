@@ -62,10 +62,18 @@ m package
 
 The legacy `build-xnu-4k-baseline.sh` writes its owner-data mode stamp into
 `build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/` before XNU creates that
-directory.  The refactored adapter uses a fresh isolated legacy tree, so the
-build failed on the missing directory.  `scripts/kebab-xnu-build.sh`
-pre-creates it and then delegates to the original script; both
-`bootstrap_command` and `link_command` use the wrapper.
+directory, and it maintains its other mode stamps under the
+`DEVELOPMENT_ARM64_BCM2837` name.  It only aliases that name to KEBAB at the
+end of the build, so a fresh refactored tree leaves a real BCM2837 directory
+and stale KEBAB objects are not invalidated.  `scripts/kebab-xnu-build.sh`
+pre-creates KEBAB, replaces any real BCM2837 directory with a symlink to it,
+and then delegates to the original script; both `bootstrap_command` and
+`link_command` use the wrapper.
+
+The new top-level iPadOS profile inherits the OS config fragment, which sets
+`CONFIG_XNU_SOURCE_MOCKFS=y`; the old kebab board omitted that fragment.  The
+kebab defconfig now sets `CONFIG_XNU_SOURCE_MOCKFS=n` to match the old
+effective configuration and avoid requiring the mockfs fixture archive.
 `bootstrap_command` and `link_command` use the wrapper.
 
 `ShengUfs` includes `VerifiedBlockPolicy.h` from `VirtioMmioBlock`, which the
