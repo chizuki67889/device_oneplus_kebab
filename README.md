@@ -31,8 +31,13 @@ SystemOS.vroot `e3cbe5...`. It was flashed to `userdata` on 2027-01-01
 after explicit authorization; `boot_a` kept the standard base-kernel/new-FD
 image `3483cd8e...`. The kernel passed the former root-manifest failure,
 enumerated `1209:0001`, and the operator confirmed **SpringBoard**. The
-`UFS ROOT FAILURE` is resolved; the phone is running this image. The
-current-pin kernel/package rebuild is in progress for final pin alignment.
+`UFS ROOT FAILURE` is resolved. The current-pin kernel was then rebuilt
+(SHA-256 `2b3515df...`, 13m36s) and the current-pin package rebuilt
+(kernel `2b3515df...`, payload `78a53611...`, boot `4d036fdb...`, FD
+`bda861a4...`, clean 512 seed `c75ce61c...`); that current-pin `boot_a`
+also reached **SpringBoard**. The phone currently runs the current-pin boot
+image over the same restored userdata. The prior working boot image
+`3483cd8e...` remains saved in `.cache/images/`.
 
 The current build (`49ece72`) vroot-hash step incorrectly requires the OS raw
 image size to be a multiple of 4096. This iPadOS 17 OS image (6,077,580,800
@@ -43,6 +48,13 @@ and hashes that tail as its actual bytes. A local fix is in
 was also verified from the old `OS.vroot`. The fix is not in YouNiXNU/build
 yet and needs upstreaming. The M1/M1b early-USB diagnostics are preserved
 off main on local branch `diagnostic/m1-early-usb` (commit `103c870`).
+
+Local boot verification is complete, but formal YouNiXNU acceptance is not:
+the device repo still has no published remote, the `ipados17` OS profile is
+workspace-local, and the current build pin needs the partial-block vroot fix
+upstreamed. `m nothing` reports `formal_acceptance_eligible: false` (manual
+clone/local overrides). These are publication/upstream tasks, not boot
+blockers.
 
 ## Status (2027-01-01)
 
