@@ -263,3 +263,24 @@ PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/unixnu-linux/bin:/opt/
 ENABLE_SECUREBOOT = "0"
 DEVICE_MODEL = "0"
 KEBAB_UFS_DUMP_ONLY = "0"
+
+[product.releases.ipados17.userdata]
+tool_entry = "build/bin/uni-legacy-userdata"
+legacy_root = "external/unixnu"
+device_dir_rel = "external/unixnu-kebab"
+os_arg = "17"
+os_profile_rel = "profiles/os/ipados-17.7.11-21H461/profile.toml"
+default_partition_gib = 217
+reserve_mib = 1024
+guard_blocks = 1024
+compress = false
+
+[[product.releases.ipados17.userdata.objects]]
+name = "OS.vroot"
+ipsw_member = "OS"
+manifest_header_rel = "scripts/policies/ipados-17.7.11-21H461/OS/manifest.header.bin"
+
+[[product.releases.ipados17.userdata.objects]]
+name = "SystemOS.vroot"
+ipsw_member = "Cryptex1,SystemOS"
+manifest_header_rel = "scripts/policies/ipados-17.7.11-21H461/SystemOS/manifest.header.bin"

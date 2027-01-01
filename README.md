@@ -7,6 +7,28 @@ arm64, 16 KiB pages.
 `chizuki67889/UniXNU-kebab` hardware/package tree wrapped by the refactored
 YouNiXNU build flow.
 
+## Latest finding: UFS userdata was rebuilt by stock ColorOS (2027-01-01 18:10)
+
+The 2026-12-29 baseline booted because its UFS `userdata` held the Apple
+OS/SystemOS windows plus the SHNGROOT VerifiedRoot manifest. Booting stock
+ColorOS after restoring `boot_a` reformatted that partition. Since then the
+M0/M1/M1b/M2 and standard package tests all fail in the same place:
+`IOKitBSDInit returned 0` followed by `UFS ROOT FAILURE: root manifest
+rejected` (`manifest=1`, no manifest magic). The Data seed is a separate RAM
+volume and cannot restore this. A photo of the standard-package XNU screen
+confirmed the panic; the failure is not an ADT chip-id or seed problem.
+
+The missing YouNiXNU-docs step is `m userdata`. The platform was moved from
+the Jan-1 pins (build `d423d0e`, external/unixnu `061e9f2`) to the current
+YouNiXNU pins (manifest `c84a5a7`, build `49ece72`, external/unixnu
+`042e974`), which provide `build/bin/uni-legacy-userdata` and `m userdata`.
+This device now declares `[product.releases.ipados17.userdata]` with the
+OS/SystemOS vroot objects and the legacy 217 GiB kebab userdata geometry.
+`userdata-root.img` is being rebuilt from the pinned Apple IPSW; flashing
+`userdata` overwrites ColorOS userdata and was explicitly authorized by the
+operator. The M1/M1b early-USB diagnostics are preserved off main on local
+branch `diagnostic/m1-early-usb` (commit `103c870`).
+
 ## Status (2027-01-01)
 
 | Stage | State | Notes |
@@ -18,7 +40,7 @@ YouNiXNU build flow.
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
 | L5 package build | Verified (clean/seeded builds) | Build17 (current `unixnu.local.toml`, clean empty 512 MiB seed) emits `boot.img` `7a36485a...`, `payload.img` `d24c53eb...`, `kernel.macho` `d67aedaf...`, FD `a07fcb3e...`, payload seed `c75ce61c...`; M0 no-seed package emits `boot.img` `0e27b802...`, `payload.img` `75478aed...`; historical build15 (512 apfs-tool) and build16 (256) outputs remain in the test log below |
 | L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`, `a07fcb3e...`); reproducible rebuild remains open |
-| L5 package/boot | M0 no-seed tested; failure before USB start | The old 2026-12-29 baseline used an empty 512 MiB APFS Data seed and populated `/private/var` through the kernel `var copy` from the read-only OS (`smfree 130632/131072`, `var copy dirs=165 files=39`). The clean empty 512 MiB seed is now current. M0 no-seed image `417bd02e...` was flashed: no 1209 console and no 900E, stuck at the XNU screen log (Gemini case B: failure before `kebab_usb_start`). M1 early-USB diagnostic kernel is being built; M2 clean-512 image `6be9be02...` is prepared but not tested. Phone restored to stock after M0 |
+| L5 package/boot | Root cause identified: UFS userdata root lost | The old baseline's UFS OS/SystemOS root image was destroyed when stock ColorOS was booted. M0/M1/M1b/M2 and the standard package all reached XNU but fail at `UFS ROOT FAILURE: root manifest rejected` after `IOKitBSDInit returned 0`; clean 512 seed cannot replace the UFS root. Rebuild/flash `m userdata` is in progress; the phone is in fastboot with explicit userdata-flash authorization. Previous status rows describe the pre-userdata pins and are historical. |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -35,10 +57,11 @@ bootimg, because the OnePlus 8T ABL needs the phone's firmware FDT.  The
 | --- | --- |
 | `device.toml` | Device identity, SM8250 platform path, 16 KiB page size |
 | `BoardConfig.toml` | Boot args, kernel target, DTB/ADT config, partition layout |
-| `products.toml` | `uni_kebab` product, legacy adapter, component/archive order, prelink |
+| `products.toml` | `uni_kebab` product, legacy adapter, component/archive order, prelink, package, userdata |
 | `adt/ipados17.toml` | iPadOS 17 ADT/payload identity |
 | `configs/kebab_defconfig` | XNU 10063 kernel defconfig |
 | `patches/xnu-10063/` | 44 legacy kebab device patches and their ordered series |
+| `local_manifests/kebab.xml` | L1-L3 device/SoC/XNU manifest |
 | `local_manifests/kebab-kernel.xml` | Pinned legacy kebab/SoC/UEFI, XNU 10063, Apple references, UniXNU drivers/kits |
 
 The legacy kebab build keeps its own `KEBAB` machine configuration in its
@@ -61,10 +84,19 @@ m nothing
 m dtb
 m kernel-prep
 m kernel
+m userdata --dry-run
+m userdata
 m --dry-run package
 # m package requires a non-zero 8-hex platform seed; it is not stored in git.
 UNIXNU_UNIQUE_CHIP_ID=YOURSEED m package
 ```
+
+`m userdata` fetches the pinned IPSW components `OS` and
+`Cryptex1,SystemOS` and writes `userdata/userdata-root.img`; flashing it to
+the `userdata` partition recreates the UFS root. This is destructive to the
+current ColorOS userdata. The platform pins must be the current YouNiXNU
+manifest (build `49ece72` / external/unixnu `042e974`) because the earlier
+Jan-1 build pin has no `m userdata` support.
 
 The package build in this workspace used the legacy development seed from the
 restored touch report; use the repository's real `UNIXNU_UNIQUE_CHIP_ID`
