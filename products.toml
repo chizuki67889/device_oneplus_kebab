@@ -52,7 +52,7 @@ archive_order = [
 ]
 
 [product.releases.ipados17.prelink]
-tool = "kits/XnuPrelink/emit_prelink.py"
+tool = "scripts/kebab-emit-prelink.py"
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/mach.development.kebab"
 slide = "-0x1000000"
 early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0"

@@ -14,7 +14,7 @@ YouNiXNU build flow.
 | L1 config | Verified | `lunch uni_kebab-ipados17-reference`; `m nothing` |
 | L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
-| L4 kernel | In progress | Toolchain ready; bootstrap and archive steps compile after fresh-tree, VirtioMmioBlock and kernelcache staging fixes |
+| L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel carries the legacy watchdog owner policy and AppleARMCPU xpu personality |
 | L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
 | L5 package/boot | Blocked on Data seed | The original `21H461-trustcache.bundle` was regenerated from the IPSW and is staged; `kebab-data-seed.dbr` is still missing |
 
@@ -96,6 +96,19 @@ now runs `kits/XnuPrelink/emit_prelink.py` on the bootstrap raw kernel with the
 product's prelink slide/roots/early-security settings and stages that reference
 before the archives.  The refactored final prelink runs later and replaces it
 with the kernel that includes the archives.
+
+`products.toml` points `prelink.tool` at `scripts/kebab-emit-prelink.py`, which
+wraps the real `kits/XnuPrelink/emit_prelink.py`.  It applies the old kernel
+post-build steps that the refactored adapter does not otherwise run:
+- when the linked `SmUfsPlatformWatchdog` symbols are present, it runs
+  `scripts/adapt-sm8250-watchdog-policy.py` (the owner-policy segment change);
+- it changes the AppleARMCPU `IONameMatch` from `cpu` to `xpu` in the prelinked
+  `__PRELINK_INFO` and updates `kernel.json` `candidate_sha256`.
+
+The bootstrap reference prelink skips the watchdog policy (its archive has not
+been built yet) but still receives the xpu personality change; the archive
+scripts and the watchdog archive use that updated reference/plan.  The final
+prelink runs after the archives and applies both adaptations.
 
 `scripts/build-sm8250-touch-hid.py` overrides the legacy touch helper to accept
 the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
