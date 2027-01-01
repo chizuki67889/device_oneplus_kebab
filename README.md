@@ -75,15 +75,16 @@ trust_cache = "/absolute/path/to/21H461-trustcache.bundle"
 data_ramdisk = "/absolute/path/to/kebab-data-seed.dbr"
 ```
 
-The trust cache bundle can be rebuilt on Linux from only the IPSW trust-cache
-members:
+The trust cache bundle can be regenerated on Linux from only the IPSW
+trust-cache members:
 
 ```sh
-out/ipsw/21H461/044-76040-038.dmg.trustcache
-out/ipsw/21H461/044-76034-038.dmg.trustcache
+python3 scripts/regenerate-trustcache.py
 ```
 
-The resulting 61,356-byte bundle has SHA-256
+The script uses the legacy `unixnu` range reader to fetch only the two trust
+components and verifies the fixed module hashes.  The resulting 61,356-byte
+bundle has SHA-256
 `7416ca4f8377146626bb284e2133c76bee6cb4e3ee0af5d648b186235a7323a7`; its two
 unchanged modules match `da88460e...` and `d121ba89...` from the old kebab
 port.
