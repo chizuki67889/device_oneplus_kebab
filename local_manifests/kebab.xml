@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
+<!-- L1-L3 local manifest for the OnePlus 8T (kebab) YouNiXNU port.
+     Covers configuration, the prepared XNU tree, and the DTB/ADT inputs.
+     Use kebab-kernel.xml instead for kernel, prelink, firmware, and package
+     builds.  Both manifests use remotes declared in the platform default.xml
+     where possible and never override a path owned by default.xml. -->
+<manifest>
+  <remote name="apple-oss" fetch="https://github.com/apple-oss-distributions" />
+  <remote name="chizuki" fetch="https://github.com/chizuki67889" />
+
+  <!-- The device repository is self-declared with revision="main"; pin the
+       workspace copy under .repo/local_manifests/ to a commit when syncing. -->
+  <project
+      name="device_oneplus_kebab"
+      path="device/oneplus/kebab"
+      remote="younixnu"
+      revision="main" />
+
+  <!-- Legacy hardware/package tree and board kernel scripts used by the
+       legacy adapter. -->
+  <project
+      name="UniXNU-kebab"
+      path="external/unixnu-kebab"
+      remote="chizuki"
+      revision="a521d66f3bd7d9ce161fe38189bffc1132593551" />
+
+  <project
+      name="UniXNU-sm8250-common"
+      path="hardware/qcom/sm8250"
+      remote="chizuki"
+      revision="023fa07ae5e7a4714db93a134dbec511531ee44d" />
+
+  <!-- XNU source required by kernel-prep; Apple build references, drivers,
+       prelink, UEFI, and packaging dependencies are in kebab-kernel.xml. -->
+  <project
+      name="xnu"
+      path="external/refer/xnu"
+      remote="apple-oss"
+      revision="d8b80295118ef25ac3a784134bcf95cd8e88109f"
+      upstream="refs/tags/xnu-10063.141.1"
+      clone-depth="1" />
+</manifest>
