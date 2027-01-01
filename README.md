@@ -15,6 +15,8 @@ YouNiXNU build flow.
 - iPadOS 17 OS profile PR: <https://github.com/YouNiXNU/manifest/pull/2>
 - Local formal manifest branch: `chizuki67889/manifest` `kebab-formal`
   (`abe6b46`, pins build to the vroot fix commit)
+- SM8250 common SoC repository: <https://github.com/chizuki67889/UniXNU-sm8250-common>
+  (`fd321d2`, includes `patches/xnu-10063/series`, prepared for YouNiXNU org adoption)
 
 ## Boot result: UFS userdata restored after the stock ColorOS wipe (2027-01-01)
 

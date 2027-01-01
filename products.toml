@@ -10,7 +10,7 @@ supported_releases = ["ipados17"]
 allowed_base_variants = ["global:reference"]
 defconfig = "kebab_defconfig"
 kernel_configuration = "DEVELOPMENT"
-soc_patch_series = "patches/xnu/series"
+soc_patch_series = "patches/xnu-10063/series"
 patch_series = "patches/xnu-10063/series.toml"
 
 [product.releases.ipados17]
