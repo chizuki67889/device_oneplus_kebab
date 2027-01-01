@@ -15,6 +15,7 @@ patch_series = "patches/xnu-10063/series.toml"
 
 [product.releases.ipados17]
 defconfig = "kebab_defconfig"
+config_fragments = ["hardware/qcom/sm8250/configs/sm8250.config"]
 components = [
     "ArmDTPlatform",
     "ArmCpu",
