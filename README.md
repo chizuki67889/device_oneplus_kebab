@@ -16,8 +16,9 @@ YouNiXNU build flow.
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel SHA-256 `d67aedaf...`, with the legacy watchdog owner policy and AppleARMCPU xpu personality |
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
-| L5 package build | Verified (seeded) | `m package` emits `boot.img` (12,873,728 B, SHA-256 `c4550f98...`), `payload.img` (64 MiB, SHA-256 `4f08f24b...`), `kernel.macho` (`d67aedaf...`) and `package.manifest.json`; `payload.json` has both `trust_cache_sha256=7416ca4f...` and `data_ramdisk_sha256=d8f62a8b...` |
-| L5 package/boot | Seeded image built; hardware validation pending | The replacement Data seed has volume UUID `3CA97C2F...` and is packed into the payload; the platform seed is supplied via `UNIXNU_UNIQUE_CHIP_ID` and is not stored; `hardware_tested=false` |
+| L5 package build | Verified (seeded, 512 MiB) | `m package` passes with the 512 MiB Data seed; one package output is `boot.img` (12,877,824 B, SHA-256 `c7aa7a0c...`), `payload.img` (64 MiB, SHA-256 `ee04395a...`), `kernel.macho` (`d67aedaf...`); `payload.json` has `trust_cache_sha256=7416ca4f...` and `data_ramdisk_sha256=6113eb2a...` |
+| L5 UEFI firmware | Known-good recovered; new rebuild nondeterministic | The old final-image FD `267c9dfd...` was recovered from `Mu-Silicium/Build`; repeated/clean UEFI rebuilds produced `8a68f8e9...`, `102a0828...`, `dd7c30e9...` and `d4b60957...` despite the pinned date/source; reproducible rebuild remains open |
+| L5 package/boot | Candidate built; hardware validation pending | Candidate `kebab-boot-512seed-known-good-fd.img` (SHA-256 `3e283c05...`) uses known-good FD `267c9dfd...`, live DTB `8ba6ed34...`, the 512 MiB seed and trust cache; no flash/reboot test has been authorized yet |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -144,23 +145,46 @@ ADT DTB as `dtb/hardware.dtb.adt-backup` and then puts the live DTB at
 
 ### Package result (this workspace)
 
-- `boot.img`: 12,873,728 bytes, SHA-256
-  `c4550f98a79ecf12f9d1a80b90fa878834a285ca020d5ef06bcf4b3032d91859`
+The current seeded `m package` output is:
+
+- `boot.img`: 12,877,824 bytes, SHA-256
+  `c7aa7a0c8b3740df3e9a5650055c865ab7235a3e0ed0d6e6b68819cae6b85d17`
 - `payload.img`: 67,108,864 bytes, SHA-256
-  `4f08f24bb2a77523d84e3ad374ea288dd2dab1f711ff08aaf0bed0b94c00445c`
+  `ee04395ab15a98567ed817bf24780249cf94da88b6de9008d5595e9c1b3e6b55`
 - `kernel.macho`: 47,841,280 bytes, SHA-256
   `d67aedafe77aa189cdbd74dcf61a7c32a95417f0f5b62ae458a06f6d16ea0835`
-- `boot.json`: header version 2, live DTB `8ba6ed34...`, firmware FD
-  `8a68f8e9caca4f92e2c62ccd4f2ceeaca7d21465c1188d907bc5964538b1ce4e`
-- `payload.json`: trust cache `7416ca4f...`, Data seed `d8f62a8b...`,
+- `boot.json`: header version 2, live DTB `8ba6ed34...`, rebuilt firmware FD
+  `d4b6095785b743d5cbf1863130e40198b7201b2f116f158d819c3fa484ca498f`
+- `payload.json`: trust cache `7416ca4f...`, 512 MiB Data seed `6113eb2a...`,
   `hardware_tested=false`
 
-The old port's hardware-validated final image had firmware FD `267c9dfd...`
-and kernel `d0787ff9...`; this refactor build's FD and kernel differ (host
-clang 23 / current repository touch source / replacement seed), so hardware
-boot is still unvalidated.  The UEFI FD also changed between the first
-refactor package build (`4401c5f8...`) and this seeded build (`8a68f8e9...`)
-although the UEFI sources were unchanged; this needs a reproducibility check.
+The UEFI firmware rebuild is not bit-reproducible.  Clean or repeated builds of
+the same pinned UEFI source and the same pinned `SOURCE_DATE_EPOCH` produced
+FDs `8a68f8e9...`, `102a0828...`, `dd7c30e9...` and `d4b60957...`; the
+embedded `Dec 29 2026`/`03:45:14` strings stay pinned, so this is not the
+usual build-time embedding.  The legacy kebab notes already recorded FD hash
+variation with no UEFI source change; the remaining cause (likely LTO/PE
+debug/build-order nondeterminism) is not isolated yet.  This is a
+reproducibility issue for the refactored UEFI rebuild.
+
+The old port's hardware-validated final image used FD `267c9dfd...` and kernel
+`d0787ff9...`.  That exact FD survived in the ignored old checkout
+`Mu-Silicium/Build/kebabPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd` and was copied
+to `.cache/inputs/SILICIUM_UEFI.267c9dfd.fd`.  A candidate test image using
+that known-good FD with the new kernel, live DTB, trust cache and 512 MiB seed
+was built separately:
+
+- `kebab-boot-512seed-known-good-fd.img`: 12,877,824 bytes, SHA-256
+  `3e283c05cf70bf9545edc7939ae5a81c8a5552d7dba497ee5f6b6eb0b071c0f2`
+- its `boot.json`: FD `267c9dfd...`, DTB `8ba6ed34...`, header version 2,
+  payload Data seed `6113eb2a...`, trust cache `7416ca4f...`, kernel
+  `d67aedaf...`
+
+The candidate still differs from the old final image in the kernel
+(`d67aedaf...` versus `d0787ff9...`, host clang 23 / current touch source), so
+hardware boot remains unvalidated.  Using the recovered known-good FD for the
+first hardware test isolates the new kernel, seed and package flow from the
+unresolved UEFI rebuild nondeterminism.
 
 ### Package host compiler
 
@@ -212,9 +236,12 @@ the phone found that `boot_a` and `boot_b` are stock ColorOS 14.0.0.602 boot
 images (SHA-256 `cb4e546f...`), not the old build18 image; `vm-system_a` holds
 an old KEBABESP payload volume (kernel.macho + ADT, no seed) and
 `vm-system_b` is empty.  The old 512 MiB Data seed was therefore not
-recoverable from the phone or the available host/Windows/WSL files.
+recoverable from the phone or the available host/Windows/WSL files.  The old
+validated UEFI FD `267c9dfd...` was found separately in the old
+`Mu-Silicium/Build` checkout and is used by the candidate test image; the old
+final image, old kernel `d0787ff9...` and old seed were not recovered.
 
-For this build a replacement 256 MiB Data seed was prepared on Linux from the
+For this build a replacement 512 MiB Data seed was prepared on Linux from the
 public `UniXNU-sirius` 21H461 release (tag `data-seed-256mib`, asset
 `sirius-data-seed-256mib.tar.gz.enc`; see
 <https://github.com/dddqmmx/UniXNU-sirius/releases/tag/data-seed-256mib>).  The
@@ -223,22 +250,27 @@ asset is encrypted with the passphrase published in that repository's workflow:
 - source raw APFS seed: 256 MiB, original 21H461 factory `/private/var`
   (39 files, 611,715 bytes), original volume UUID
   `34EA89AE-A15A-48BF-8B4D-D6430EC25ED6`, no owner keybag, no personal data;
-- all three APFS `APSB` volume superblocks were changed to the kernel's
-  hardcoded UUID `3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36` with the Fletcher64
-  checksums recomputed;
+- built the Linux `NSSpiral/libdmg-apfs` `apfs-tool` (using `json-c-devel`) and
+  ran `grow 512m`: the container grew to 131072 blocks (536,870,912 bytes),
+  the volume and its content were preserved, and `apfs-tool verify` passed;
+- all three APFS `APSB` volume superblocks were changed from the original UUID
+  to the kernel's hardcoded `3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36` with the
+  Fletcher64 checksums recomputed; `apfs-tool verify` passed again;
 - DarwinBoot's `packed_ramdisk.pack` produced the DBRDISK1 seed
-  (`logical=256 MiB`, encoded 1,028,224 bytes, SHA-256
-  `d8f62a8b09984507d6d32d237fec482106ab7215e4d450b9a7243f06e654cef7`), which
-  is installed in the ignored `.cache/inputs/kebab-data-seed-256.dbr` and
+  (`logical=512 MiB`, encoded 1,061,008 bytes, SHA-256
+  `6113eb2a7d0969e20157836f2272351cdfd3ac8c43eb98eadc0d9cc89bc6e99c`), which
+  is installed in the ignored `.cache/inputs/kebab-data-seed-512.dbr` and
   named by `unixnu.local.toml`.
 
 The kernel still uses the hardcoded UUID in
 `patches/xnu-10063/10063-kebab-owner-data-mount.patch`, so no kernel rebuild
-was needed.  The old seed was 512 MiB; if the 256 MiB mutable Data volume runs
-out of space, grow a seed with macOS `hdiutil`/`diskutil` or obtain a larger
-21H461 raw seed, patch the same UUID, and repack it.  The upstream-supported
-generator remains the macOS `hdiutil` workflow (`ye3912/apfs` or UniXNU's
-`scripts/make-data-seed.py`).
+was needed.  The old seed and final image were 512 MiB/`3edcb524...` but were
+not recoverable from the phone or the available host/Windows/WSL files; the
+replacement matches the old size, volume UUID and 21H461 factory `/private/var`
+content, though it is grown with the third-party `apfs-tool` rather than
+Apple's `diskutil`, so hardware mounting still has to validate it.  The
+upstream-supported generator remains the macOS `hdiutil` workflow
+(`ye3912/apfs` or UniXNU's `scripts/make-data-seed.py`).
 
 The Linux XNU toolchain is installed by `external/unixnu/scripts/linux/setup-toolchain.py`
 to `/opt/unixnu-linux`. The product's legacy adapter exports `CLT_PREFIX` and the
