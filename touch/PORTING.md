@@ -28,9 +28,18 @@ The lost tree used five device patches:
 
 The expected source files were `GeniI2c.c/.h`, `Sm8250TouchPower.c`,
 `Sm8250TouchBoard.c`, `Sm8250TouchS3908.c`, `kebab_tcm_wire.h`, and the
-`KebabTouchTcm` package module. The 8 Pro patches do not apply directly to the
-current UCK10063 base because they depend on their own `KebabRpmhVrm`,
-`bsd_init.c`, and `bsd/conf/files` changes.
+`KebabTouchTcm` package module.
+
+The 8 Pro stack provides `Sm8250TouchBoard.c`, `Sm8250TouchPower.c`,
+`Sm8250TouchProbe.c/.h`, `Sm8250TouchEvents.c`, `GeniI2c.c/.h`,
+`Sm8250TouchHid.cpp`, and `Sm8250TouchFrame.h` for XNU10063. A dry-run of its
+six touch patches on the current prepared kebab tree shows:
+
+- `sm8250-touch-probe-r38`: `bsd_init.c` hook conflicts; other files apply.
+- `sm8250-touch-power-r39` onward: require `KebabRpmhVrm.c` and the earlier
+  touch files; `bsd/conf/files` also conflicts.
+- The 8 Pro stack does not contain GFander's S3908/TCM protocol or the lost
+  `Sm8250TouchS3908.c`; it cannot simply replace the kebab driver.
 
 ## Required fixes from the touch solution
 
