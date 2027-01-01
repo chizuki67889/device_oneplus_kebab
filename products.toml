@@ -241,7 +241,7 @@ firmware_packages = [
 
 [product.releases.ipados17.package.device_symlink_dir_contents]
 drivers = ["external/drivers", "external/unixnu-kebab/drivers"]
-kebab-assets = ["device/oneplus/kebab/.cache/firmware"]
+kebab-assets = [".kebab-proprietary/firmware"]
 kebab-scripts = ["device/oneplus/kebab/scripts"]
 
 [product.releases.ipados17.package.extra_env]

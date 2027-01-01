@@ -2,5 +2,5 @@
 # The legacy package payload reads [build] trust_cache/data_ramdisk when the
 # refactored package runner does not pass those flags itself.
 [build]
-trust_cache = "/absolute/path/to/device/oneplus/kebab/.cache/inputs/21H461-trustcache.bundle"
+trust_cache = "/absolute/path/to/workspace/.kebab-proprietary/inputs/21H461-trustcache.bundle"
 # data_ramdisk = "/absolute/path/to/kebab-data-seed.dbr"

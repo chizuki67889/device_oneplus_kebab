@@ -46,7 +46,7 @@ enumerated `1209:0001`, and the operator confirmed **SpringBoard**. The
 `bda861a4...`, clean 512 seed `c75ce61c...`); that current-pin `boot_a`
 also reached **SpringBoard**. The phone currently runs the current-pin boot
 image over the same restored userdata. The prior working boot image
-`3483cd8e...` remains saved in `.cache/images/`.
+`3483cd8e...` remains saved in `.kebab-proprietary/images/`.
 
 The current build (`49ece72`) vroot-hash step incorrectly requires the OS raw
 image size to be a multiple of 4096. This iPadOS 17 OS image (6,077,580,800
@@ -80,8 +80,8 @@ non-release migration baseline.
 | L5 package/boot | Boot verified (SpringBoard) | After stock ColorOS destroyed the UFS root, M0/M1/M1b/M2 and the standard package all failed at `UFS ROOT FAILURE: root manifest rejected`; the clean 512 seed could not replace the UFS root. Rebuilding `userdata-root.img` with the verified Apple OS/SystemOS windows and vroot tables and flashing it restored the root. Both the standard image and the rebuilt current-pin kernel/package image booted to SpringBoard with a 1209 USB console. Previous rows describe pre-userdata pins. |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
-`8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
-been copied to `.cache/firmware/live.dtb` (ignored by Git).
+`8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it lives outside the tracked repositories in
+`.kebab-proprietary/firmware/live.dtb`.
 
 The package preflight replaces `dtb/hardware.dtb` with that live tree before
 bootimg, because the OnePlus 8T ABL needs the phone's firmware FDT.  The
@@ -265,7 +265,7 @@ Clean 512 MiB seed and M0/M2 images (2027-01-01):
   with its Fletcher64 checksum (raw SHA-256 `8384318d...`). Packed DBRDISK1:
   logical 512 MiB (header `logical=536870912`), encoded 106,608 bytes,
   SHA-256 `c75ce61cf6a12449135c7ea3dd505ec08e37cf74216a9587ad275ff46d074882`; file
-  `.cache/inputs/kebab-data-seed-512-clean.dbr`; current `unixnu.local.toml`.
+  `.kebab-proprietary/inputs/kebab-data-seed-512-clean.dbr`; current `unixnu.local.toml`.
 - M0 no-seed image: `kebab-boot-M0-noseed-oldfd.img`, SHA-256
   `417bd02e31dc84488652d083308d00be0648391b1a6e70d67501227b59d0f9ac`. Old FD
   `267c9dfd...`, new kernel `d67aedaf...`, live DTB, trust cache, **no**
@@ -284,12 +284,12 @@ Clean 512 MiB seed and M0/M2 images (2027-01-01):
 The old port's hardware-validated final image used FD `267c9dfd...` and kernel
 `d0787ff9...`.  That exact FD survived in the ignored old checkout
 `Mu-Silicium/Build/kebabPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd` and was copied
-to `.cache/inputs/SILICIUM_UEFI.267c9dfd.fd`.  The old final image, old kernel
+to `.kebab-proprietary/inputs/SILICIUM_UEFI.267c9dfd.fd`.  The old final image, old kernel
 `d0787ff9...` and old 512 MiB seed were not recovered; the old touch source is
 not missing (it is the CRLF form of the current source above).
 
 Hardware boot tests (only `boot_a` was written; the stock backup is
-`.cache/images/stock-boot_a.original.img`, SHA-256 `cb4e546f...`, and was
+`.kebab-proprietary/images/stock-boot_a.original.img`, SHA-256 `cb4e546f...`, and was
 restored after each failure):
 
 - `kebab-boot-M0-noseed-oldfd.img` (SHA-256 `417bd02e...`; no seed, old FD,
@@ -313,7 +313,7 @@ Read-only EDL dumps after the failures (`abl_log`, `kernel_log`, `logdump`,
 kernel log; no XNU/KEBAB/panic record was persisted.  The XNU output was only
 visible on the phone screen; its last lines have not been captured yet.  The
 phone was restored to stock `boot_a` from
-`.cache/images/stock-boot_a.original.img` and is back on stock ColorOS; hardware
+`.kebab-proprietary/images/stock-boot_a.original.img` and is back on stock ColorOS; hardware
 testing was paused at the user's request.  M0 no-seed was subsequently tested
 without producing the USB console and the phone was restored to stock again;
 M1 early-USB is the next diagnostic, while M2 remains untested.
@@ -411,7 +411,7 @@ volume: its log shows `largest xid 1`, `smfree 130632/131072`, `volname Data`,
 - packed DBRDISK1: logical 512 MiB (header `logical=536870912`), encoded
   106,608 bytes, SHA-256
   `c75ce61cf6a12449135c7ea3dd505ec08e37cf74216a9587ad275ff46d074882`; installed in
-  `.cache/inputs/kebab-data-seed-512-clean.dbr` and named by the current
+  `.kebab-proprietary/inputs/kebab-data-seed-512-clean.dbr` and named by the current
   `unixnu.local.toml`.
 
 The earlier diagnostic seeds — the public `UniXNU-sirius` 21H461 256 MiB seed

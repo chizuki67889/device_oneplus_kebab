@@ -39,7 +39,7 @@ def main() -> int:
     parser.add_argument(
         "--out",
         type=Path,
-        default=DEVICE_REPO / ".cache" / "inputs" / "21H461-trustcache.bundle",
+        default=DEFAULT_WORKSPACE / ".kebab-proprietary" / "inputs" / "21H461-trustcache.bundle",
     )
     args = parser.parse_args()
 
