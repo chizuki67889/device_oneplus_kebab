@@ -14,7 +14,7 @@
   <project
       name="device_oneplus_kebab"
       path="device/oneplus/kebab"
-      remote="younixnu"
+      remote="chizuki"
       revision="main" />
 
   <!-- Legacy hardware/package tree and board kernel scripts used by the

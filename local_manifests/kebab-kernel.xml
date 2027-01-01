@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 <!-- Additive local manifest for the OnePlus 8T (kebab) YouNiXNU kernel port.
-     The new device repository is declared here once it is published under
-     YouNiXNU; the legacy kebab/SoC/UEFI repositories and the XNU 10063
+     The device repository is published as chizuki67889/device_oneplus_kebab;
+     the workspace copy of this manifest pins its exact revision.  The legacy
+     kebab/SoC/UEFI repositories and the XNU 10063
      reference set are pinned to the revisions used by this port. -->
 <manifest>
   <remote name="chizuki" fetch="https://github.com/chizuki67889" />
@@ -17,7 +18,7 @@
   <remote name="dmft" fetch="https://github.com/DMTF" />
   <remote name="openssl" fetch="https://github.com/openssl" />
 
-  <project name="device_oneplus_kebab" path="device/oneplus/kebab" remote="younixnu"
+  <project name="device_oneplus_kebab" path="device/oneplus/kebab" remote="chizuki"
       revision="main" />
 
   <project name="UniXNU-kebab" path="external/unixnu-kebab" remote="chizuki"
