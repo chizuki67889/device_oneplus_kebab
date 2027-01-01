@@ -7,6 +7,15 @@ arm64, 16 KiB pages.
 `chizuki67889/UniXNU-kebab` hardware/package tree wrapped by the refactored
 YouNiXNU build flow.
 
+## Publication
+
+- Device repository: <https://github.com/chizuki67889/device_oneplus_kebab>
+- Partial-block VerifiedRoot fix PR: <https://github.com/YouNiXNU/build/pull/2>
+  (fork commit `3a40132`)
+- iPadOS 17 OS profile PR: <https://github.com/YouNiXNU/manifest/pull/2>
+- Local formal manifest branch: `chizuki67889/manifest` `kebab-formal`
+  (`abe6b46`, pins build to the vroot fix commit)
+
 ## Boot result: UFS userdata restored after the stock ColorOS wipe (2027-01-01)
 
 The 2026-12-29 baseline booted because its UFS `userdata` held the Apple
@@ -49,12 +58,13 @@ was also verified from the old `OS.vroot`. The fix is not in YouNiXNU/build
 yet and needs upstreaming. The M1/M1b early-USB diagnostics are preserved
 off main on local branch `diagnostic/m1-early-usb` (commit `103c870`).
 
-Local boot verification is complete, but formal YouNiXNU acceptance is not:
-the device repo still has no published remote, the `ipados17` OS profile is
-workspace-local, and the current build pin needs the partial-block vroot fix
-upstreamed. `m nothing` reports `formal_acceptance_eligible: false` (manual
-clone/local overrides). These are publication/upstream tasks, not boot
-blockers.
+Local boot verification is complete. The device repository is published, the
+`ipados17` profile is in manifest PR #2, and the partial-block vroot fix is in
+build PR #2; the local formal manifest pins the build fix commit. Official
+YouNiXNU formal acceptance/release still depends on upstream review and merge
+of those PRs and on the device repository being accepted; the current target
+uses the `global:reference` variant, which the release policy treats as the
+non-release migration baseline.
 
 ## Status (2027-01-01)
 
@@ -67,7 +77,7 @@ blockers.
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
 | L5 package build | Verified (clean/seeded builds) | Build17 (current `unixnu.local.toml`, clean empty 512 MiB seed) emits `boot.img` `7a36485a...`, `payload.img` `d24c53eb...`, `kernel.macho` `d67aedaf...`, FD `a07fcb3e...`, payload seed `c75ce61c...`; M0 no-seed package emits `boot.img` `0e27b802...`, `payload.img` `75478aed...`; historical build15 (512 apfs-tool) and build16 (256) outputs remain in the test log below |
 | L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`, `a07fcb3e...`); reproducible rebuild remains open |
-| L5 package/boot | Boot verified (SpringBoard) | After stock ColorOS destroyed the UFS root, M0/M1/M1b/M2 and the standard package all failed at `UFS ROOT FAILURE: root manifest rejected`; the clean 512 seed could not replace the UFS root. Rebuilding `userdata-root.img` with the verified Apple OS/SystemOS windows and vroot tables and flashing it restored the root. The standard image booted to SpringBoard with a 1209 USB console. The current-pin kernel/package rebuild is in progress; previous rows describe pre-userdata pins. |
+| L5 package/boot | Boot verified (SpringBoard) | After stock ColorOS destroyed the UFS root, M0/M1/M1b/M2 and the standard package all failed at `UFS ROOT FAILURE: root manifest rejected`; the clean 512 seed could not replace the UFS root. Rebuilding `userdata-root.img` with the verified Apple OS/SystemOS windows and vroot tables and flashing it restored the root. Both the standard image and the rebuilt current-pin kernel/package image booted to SpringBoard with a 1209 USB console. Previous rows describe pre-userdata pins. |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -99,9 +109,9 @@ adapter's BCM2837 constant.
 ## Build
 
 The refactored workspace is initialized with the YouNiXNU manifest. The
-iPadOS 17 top-level OS profile is currently a workspace-local profile and
-must be contributed to `YouNiXNU/manifest` before it can be an official
-target.
+iPadOS 17 OS profile is published in `chizuki67889/manifest` PR #2; the local
+formal manifest branch `kebab-formal` includes it and pins build to the
+VerifiedRoot fix commit.
 
 ```sh
 export PATH=/opt/unixnu-linux/CommandLineTools/usr/bin:/opt/unixnu-linux/XcodeDefault.xctoolchain/usr/bin:/opt/unixnu-linux/bin:$PATH
