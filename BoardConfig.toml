@@ -96,5 +96,6 @@ normalizations = ["/device-tree/chosen/random-seed"]
 
 [vars]
 LEGACY_BOARD_REPO_COMMIT = "a521d66f3bd7d9ce161fe38189bffc1132593551"
+# Legacy UniXNU board pin; the YouNiXNU product uses the local-manifest SoC pin.
 LEGACY_SM8250_PIN = "023fa07ae5e7a4714db93a134dbec511531ee44d"
 LEGACY_PAYLOAD_VOLUME = "KEBABESP"
