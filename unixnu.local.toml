@@ -1,0 +1,7 @@
+# Local-only build inputs for the legacy UniXNU payload step.
+# Staged into the new package runner's legacy tree by products.toml
+# (package.symlink_maps), so the legacy `unixnu` reads these even when the
+# refactor does not pass --trust-cache/--data-ramdisk on its command line.
+[build]
+trust_cache = "/home/chizuki/Documents/deepseek-harness/default-workspace/.kebab-proprietary/inputs/21H461-trustcache.bundle"
+data_ramdisk = "/home/chizuki/Documents/deepseek-harness/default-workspace/.kebab-proprietary/inputs/kebab-data-seed-512-clean.dbr"

@@ -361,13 +361,12 @@ toolchain.
 The refactored package runner deliberately does not pass the legacy
 `--trust-cache` / `--data-ramdisk` flags by itself.  The legacy `unixnu`
 payload step reads them from `unixnu.local.toml` at the temporary legacy-tree
-root; `products.toml` stages the local file from
-`.kebab-proprietary/unixnu.local.toml` there with
-`package.symlink_maps`.
+root; `products.toml` stages the tracked device `unixnu.local.toml` there
+with `package.symlink_maps`.
 
-Copy `unixnu.local.toml.example` to
-`.kebab-proprietary/unixnu.local.toml` (outside the tracked repositories)
-and set absolute paths:
+The current workspace config is tracked as `unixnu.local.toml` and points at
+`.kebab-proprietary/inputs/`. For a new checkout, copy
+`unixnu.local.toml.example` to `unixnu.local.toml` and set absolute paths:
 
 ```toml
 [build]
