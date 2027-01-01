@@ -6,6 +6,7 @@
      builds.  Both manifests use remotes declared in the platform default.xml
      where possible and never override a path owned by default.xml. -->
 <manifest>
+<!-- Until the device and SoC repositories are transferred to YouNiXNU org, the project remotes use "chizuki"; switch them to "younixnu" after the transfer. -->
   <remote name="apple-oss" fetch="https://github.com/apple-oss-distributions" />
   <remote name="chizuki" fetch="https://github.com/chizuki67889" />
 
@@ -29,7 +30,7 @@
       name="sm8250_common"
       path="hardware/qcom/sm8250"
       remote="chizuki"
-      revision="24403544cde4473281bc6ed689949f82357a24b1" />
+      revision="9eafb4d15291783c2f5fe5f3892bf6aee986f129" />
 
   <!-- XNU source required by kernel-prep; Apple build references, drivers,
        prelink, UEFI, and packaging dependencies are in kebab-kernel.xml. -->

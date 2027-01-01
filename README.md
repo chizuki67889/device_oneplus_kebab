@@ -1,22 +1,33 @@
-# YouNiXNU OnePlus 8T (kebab)
+<!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
+<!-- Copyright (C) 2026 The YouNiXNU Project -->
 
-Part of [YouNiXNU](https://github.com/YouNiXNU). OnePlus 8T (KB2000, SM8250),
-arm64, 16 KiB pages.
+<p align="center">
+  English | <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-**Target:** iPadOS 17.7.11 (`21H461`), XNU `10063.141.1`, with the legacy
-`chizuki67889/UniXNU-kebab` hardware/package tree wrapped by the refactored
-YouNiXNU build flow.
+# YouNiXNU kebab
+
+Part of [YouNiXNU](https://github.com/YouNiXNU/manifest). OnePlus 8T (KB2000,
+SM8250), arm64, 16K pages.
+
+Target: **iPadOS 17.7.11 (`21H461`)** (`uni_kebab-ipados17-reference`), XNU
+10063.141.1.
+
+SoC repository: [`chizuki67889/sm8250_common`](https://github.com/chizuki67889/sm8250_common)
+(`hardware/qcom/sm8250`; YouNiXNU org adoption pending).
 
 ## Publication
 
 - Device repository: <https://github.com/chizuki67889/device_oneplus_kebab>
-- Partial-block VerifiedRoot fix PR: <https://github.com/YouNiXNU/build/pull/2>
-  (fork commit `3a40132`)
+- Partial-block VerifiedRoot fix PR #2: merged into `YouNiXNU/build`
+  (<https://github.com/YouNiXNU/build/pull/2>; official build pin `fe23ba0`).
 - iPadOS 17 OS profile PR: <https://github.com/YouNiXNU/manifest/pull/2>
 - Local formal manifest branch: `chizuki67889/manifest` `kebab-formal`
-  (`abe6b46`, pins build to the vroot fix commit)
+  (`8c7beae`; upstream profile plus official build pin `fe23ba0`)
 - `sm8250_common` SoC repository: <https://github.com/chizuki67889/sm8250_common>
-  (`2440354`, includes `patches/xnu-10063/series`, prepared for YouNiXNU org adoption)
+  (`9eafb4d`; aligned with the YouNiXNU org SoC common layout)
+- The repositories remain under `chizuki67889` until the YouNiXNU org transfer;
+  the local manifests keep `remote="chizuki"` for now and carry the switch note.
 
 ## Boot result: UFS userdata restored after the stock ColorOS wipe (2027-01-01)
 
@@ -50,28 +61,35 @@ also reached **SpringBoard**. The phone currently runs the current-pin boot
 image over the same restored userdata. The prior working boot image
 `3483cd8e...` remains saved in `.kebab-proprietary/images/`.
 
-The current build (`49ece72`) vroot-hash step incorrectly requires the OS raw
-image size to be a multiple of 4096. This iPadOS 17 OS image (6,077,580,800
+The build at `49ece72` had a vroot-hash step that incorrectly required the OS
+raw image size to be a multiple of 4096. This was fixed by PR #2 and is now
+part of official `YouNiXNU/build` (`fe23ba0`). This iPadOS 17 OS image (6,077,580,800
 bytes) has a 1,536-byte tail; the signed Apple table has 1,483,785 entries
 and hashes that tail as its actual bytes. A local fix is in
-`build/uni/legacy_userdata.py`, submitted as
+`build/uni/legacy_userdata.py` and was merged as
 <https://github.com/YouNiXNU/build/pull/2>; the developer-workspace patch is
 `analysis/younixnu-build-userdata-partial-block.patch`. The correct OS table
-was also verified from the old `OS.vroot`. Upstream merge is still pending.
+was also verified from the old `OS.vroot`.
 The M1/M1b early-USB diagnostics are preserved off main on the published
 `diagnostic/m1-early-usb` branch (commit `103c870`).
 
-Local boot verification and formal provenance are complete. With the fork
-pins (`chizuki67889/manifest@kebab-formal`, build fix `3a40132`, published
-device repository), `m nothing` reports `workspace_clean=true`,
+Local boot verification and formal provenance are complete. With the local
+profile manifest (`chizuki67889/manifest@kebab-formal`, official build pin
+`fe23ba0`, published device repository), `m nothing` reports `workspace_clean=true`,
 `pins_matched=true`, `all_manifest_repos_present=true`,
 `has_local_overrides=false`, `has_manifest_overrides=false`, and
 `formal_acceptance_eligible=true`. The device repository is published, the
-`ipados17` profile is in manifest PR #2, and the partial-block vroot fix is in
-build PR #2. Official YouNiXNU acceptance/release still waits for upstream
-review/merge and device-repository onboarding; the current target uses the
+`ipados17` profile is in manifest PR #2, and the partial-block vroot fix is merged in
+`YouNiXNU/build` PR #2. The build PR is merged (official build pin `fe23ba0`); official
+YouNiXNU acceptance/release still waits for the profile PR, device/SoC
+onboarding, and upstream review. The current target uses the
 `global:reference` variant, which the release policy treats as the
 non-release migration baseline.
+
+The currently booted phone image was built before the build PR merge
+(`build` `49ece72`, `kernel_common` `829e086`); the official manifest now pins
+`build` `fe23ba0` and `kernel_common` `7e8e5f`. Rebuilding and reflashing the
+kernel/package to the newer pins has not been done.
 
 Apple inputs, private stock backups, test images, and EDL tools remain
 outside the declared repositories in the workspace `.kebab-proprietary/`
@@ -125,8 +143,8 @@ adapter's BCM2837 constant.
 
 The refactored workspace is initialized with the YouNiXNU manifest. The
 iPadOS 17 OS profile is published in `chizuki67889/manifest` PR #2; the local
-formal manifest branch `kebab-formal` includes it and pins build to the
-VerifiedRoot fix commit.
+formal manifest branch `kebab-formal` includes it and uses the official
+`YouNiXNU/build` pin (`fe23ba0`).
 
 ```sh
 export PATH=/opt/unixnu-linux/CommandLineTools/usr/bin:/opt/unixnu-linux/XcodeDefault.xctoolchain/usr/bin:/opt/unixnu-linux/bin:$PATH
@@ -146,9 +164,9 @@ UNIXNU_UNIQUE_CHIP_ID=YOURSEED m package
 `m userdata` fetches the pinned IPSW components `OS` and
 `Cryptex1,SystemOS` and writes `userdata/userdata-root.img`; flashing it to
 the `userdata` partition recreates the UFS root. This is destructive to the
-current ColorOS userdata. The platform pins must be the current YouNiXNU
-manifest (build `49ece72` / external/unixnu `042e974`) because the earlier
-Jan-1 build pin has no `m userdata` support.
+current ColorOS userdata. The platform pins must be the current YouNiXNU manifest (`build` `fe23ba0` /
+`kernel_common` `7e8e5f` / `external/unixnu` `042e974`); the older Jan-1 build
+pin has no `m userdata` support.
 
 The package build in this workspace used the legacy development seed from the
 restored touch report; use the repository's real `UNIXNU_UNIQUE_CHIP_ID`
@@ -452,3 +470,7 @@ directories and `/usr/bin/xcrun`.
 
 BSD-2-Clause-Patent. Imported XNU patches and board files preserve their
 original licenses.
+
+## License
+
+BSD-2-Clause-Patent. See [LICENSE](LICENSE). Imported device patches retain their original licenses.
