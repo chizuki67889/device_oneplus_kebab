@@ -239,7 +239,7 @@ firmware_packages = [
 "SecurityPkg/DeviceSecurity/SpdmLib/libspdm" = "external/edk2-deps/libspdm"
 
 [product.releases.ipados17.package.device_symlink_dir_contents]
-drivers = ["external/drivers"]
+drivers = ["external/drivers", "external/unixnu-kebab/drivers"]
 kebab-assets = ["device/oneplus/kebab/.cache/firmware"]
 kebab-scripts = ["device/oneplus/kebab/scripts"]
 
