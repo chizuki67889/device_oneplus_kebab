@@ -121,6 +121,12 @@ the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
 workspace's `7effbe...` source.  Both sources pass the helper's 21H461
 instruction/ABI checks and compile.
 
+The legacy boot image needs the kebab `unixnu-bootimg-dtb.patch` for ABL's
+header-v2 DTB field (the upstream legacy bootimg only appends the tree to the
+kernel).  The package preflight `scripts/apply-kebab-bootimg-patch.py` applies
+the patch from the legacy kebab device's `docs/patches/` to the staged
+legacy-tree `scripts/unixnu/bootimg.py` before bootimg runs.
+
 ### Package host compiler
 
 The Linux XNU CLT `clang` on the kernel PATH targets arm64e-apple-macos; EDK2

@@ -203,6 +203,7 @@ uefi_target = "DEBUG"
 firmware_preflight = [
     "device:kebab-scripts/stage-kebab-firmware-dtb.py",
     "scripts/kebab-firmware-preflight.py",
+    "device:kebab-scripts/apply-kebab-bootimg-patch.py",
 ]
 firmware_patches = ["Resources/MuPatches/mu-basecore-kebab.patch"]
 firmware_packages = [
