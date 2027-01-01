@@ -59,6 +59,8 @@
       revision="e27fa7b0708023282b7bc9850e2b913efe96b51c" />
   <project name="XnuPrelink" path="external/kits/XnuPrelink" remote="unixnu"
       revision="0ac4483f0ae82dda136c6fb831e43ddeb7924c30" />
+  <project name="VirtioMmioBlock" path="external/drivers/VirtioMmioBlock" remote="unixnu"
+      revision="4e1013eb8c45077b57f8d38d61b389fe899ea1c3" />
   <project name="VerifiedRoot" path="external/kits/VerifiedRoot" remote="unixnu"
       revision="974f043d0c71ba2e60331483a41c6c6d35274ee3" />
 

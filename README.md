@@ -14,7 +14,7 @@ YouNiXNU build flow.
 | L1 config | Verified | `lunch uni_kebab-ipados17-reference`; `m nothing` |
 | L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
-| L4 kernel | In progress | Toolchain ready; real build reached XNU compile after a fresh-tree object-directory fix |
+| L4 kernel | In progress | Toolchain ready; bootstrap and archive steps compile after fresh-tree, VirtioMmioBlock and kernelcache staging fixes |
 | L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
 | L5 package/boot | Blocked on Data seed | The original `21H461-trustcache.bundle` was regenerated from the IPSW and is staged; `kebab-data-seed.dbr` is still missing |
 
@@ -66,6 +66,20 @@ directory.  The refactored adapter uses a fresh isolated legacy tree, so the
 build failed on the missing directory.  `scripts/kebab-xnu-build.sh`
 pre-creates it and then delegates to the original script; both
 `bootstrap_command` and `link_command` use the wrapper.
+`bootstrap_command` and `link_command` use the wrapper.
+
+`ShengUfs` includes `VerifiedBlockPolicy.h` from `VirtioMmioBlock`, which the
+legacy framework pulled in through its component dependency closure.  The
+refactored product mirrors that closure by selecting `VirtioMmioBlock` and
+`VerifiedRoot`; `local_manifests/kebab-kernel.xml` pins VirtioMmioBlock at
+`4e1013eb`.
+
+The legacy archive scripts also read the decompressed 21H461 kernelcache from
+`.cache/firmware/kernelcache.macho/kernelcache.release.ipad7.decompressed`.
+The refactored prelink step fetches it later, into `out/ipsw/21H461/`; the
+pre-archive script `scripts/stage-kebab-kernelcache.py` fetches it with the
+same legacy helper if needed, checks SHA-256 `f18b4df8...`, and stages the
+legacy-tree copy before the archives run.
 
 ## Local payload inputs
 

@@ -21,6 +21,8 @@ components = [
     "SoftwareAES",
     "AppleKeyStoreState",
     "ShengUfs",
+    "VirtioMmioBlock",
+    "VerifiedRoot",
     "RamBlock",
     "GopFramebuffer",
     "XnuPrelink",
@@ -103,7 +105,7 @@ bootstrap_required_any_of = [[
     ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/Headers/kern/clock.h",
     ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/kern/clock.h",
 ]]
-pre_archive_scripts = ["scripts/prepare-storage-headers.py"]
+pre_archive_scripts = ["scripts/stage-kebab-kernelcache.py", "scripts/prepare-storage-headers.py"]
 link_command = ["bash", "scripts/kebab-xnu-build.sh"]
 raw_kernel_output = "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/mach.development.kebab"
 prelink_enabled = true
