@@ -30,7 +30,7 @@ Kernel base：`kernel/common`（UCK `uck-10063`，base `9b7036a`，XNU 10063.141
 - iPadOS 17 OS profile PR #2：待 review（<https://github.com/YouNiXNU/manifest/pull/2>）
 - Native UCK manifest branch：`chizuki67889/manifest` `kebab-uck`（`e8b0234`，含 `ipados17` profile、官方 build pin `fe23ba0` 与 `kernel_common` `uck-10063` base `9b7036a`）
 - `uck-10063` branch：<https://github.com/chizuki67889/kernel_common/tree/uck-10063>（base tree 与 Apple `xnu-10063.141.1` 相同；等待 YouNiXNU org 建 branch）
-- SoC repo：`chizuki67889/sm8250_common`（`9eafb4d`；等待 org 收錄）
+- SoC repo：`chizuki67889/sm8250_common`（`0acf422`；等待 org 收錄）
 - 仓库目前仍在 `chizuki67889` 下；local manifests 暂时使用 `remote="chizuki"`，转入 YouNiXNU org 后切换为 `younixnu`。
 
 ## 构建入口

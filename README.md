@@ -32,7 +32,7 @@ The org-standard `legacy_adapter` build scripts remain, matching
 - `uck-10063` branch: <https://github.com/chizuki67889/kernel_common/tree/uck-10063>
   (base tree identical to Apple `xnu-10063.141.1`; YouNiXNU org branch pending)
 - `sm8250_common` SoC repository: <https://github.com/chizuki67889/sm8250_common>
-  (`9eafb4d`; aligned with the YouNiXNU org SoC common layout)
+  (`0acf422`; aligned with the YouNiXNU org SoC common layout)
 - The repositories remain under `chizuki67889` until the YouNiXNU org transfer;
   the local manifests keep `remote="chizuki"` for now and carry the switch note.
 
