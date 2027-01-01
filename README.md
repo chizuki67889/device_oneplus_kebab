@@ -7,7 +7,7 @@ arm64, 16 KiB pages.
 `chizuki67889/UniXNU-kebab` hardware/package tree wrapped by the refactored
 YouNiXNU build flow.
 
-## Latest finding: UFS userdata was rebuilt by stock ColorOS (2027-01-01 18:10)
+## Boot result: UFS userdata restored after the stock ColorOS wipe (2027-01-01)
 
 The 2026-12-29 baseline booted because its UFS `userdata` held the Apple
 OS/SystemOS windows plus the SHNGROOT VerifiedRoot manifest. Booting stock
@@ -24,10 +24,25 @@ YouNiXNU pins (manifest `c84a5a7`, build `49ece72`, external/unixnu
 `042e974`), which provide `build/bin/uni-legacy-userdata` and `m userdata`.
 This device now declares `[product.releases.ipados17.userdata]` with the
 OS/SystemOS vroot objects and the legacy 217 GiB kebab userdata geometry.
-`userdata-root.img` is being rebuilt from the pinned Apple IPSW; flashing
-`userdata` overwrites ColorOS userdata and was explicitly authorized by the
-operator. The M1/M1b early-USB diagnostics are preserved off main on local
-branch `diagnostic/m1-early-usb` (commit `103c870`).
+`userdata-root.img` was built and verified: 9,457,106,944 bytes, SHA-256
+`f7c29dc9ce667c4f9d4199fbf322028e41686edaf0075869d3fdc2b22689775d`;
+OS `e5634d...`, SystemOS `b4908c...`, OS.vroot `5f14cb...`,
+SystemOS.vroot `e3cbe5...`. It was flashed to `userdata` on 2027-01-01
+after explicit authorization; `boot_a` kept the standard base-kernel/new-FD
+image `3483cd8e...`. The kernel passed the former root-manifest failure,
+enumerated `1209:0001`, and the operator confirmed **SpringBoard**. The
+`UFS ROOT FAILURE` is resolved; the phone is running this image. The
+current-pin kernel/package rebuild is in progress for final pin alignment.
+
+The current build (`49ece72`) vroot-hash step incorrectly requires the OS raw
+image size to be a multiple of 4096. This iPadOS 17 OS image (6,077,580,800
+bytes) has a 1,536-byte tail; the signed Apple table has 1,483,785 entries
+and hashes that tail as its actual bytes. A local fix is in
+`build/uni/legacy_userdata.py` (patch saved at
+`analysis/younixnu-build-userdata-partial-block.patch`); the correct OS table
+was also verified from the old `OS.vroot`. The fix is not in YouNiXNU/build
+yet and needs upstreaming. The M1/M1b early-USB diagnostics are preserved
+off main on local branch `diagnostic/m1-early-usb` (commit `103c870`).
 
 ## Status (2027-01-01)
 
@@ -40,7 +55,7 @@ branch `diagnostic/m1-early-usb` (commit `103c870`).
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
 | L5 package build | Verified (clean/seeded builds) | Build17 (current `unixnu.local.toml`, clean empty 512 MiB seed) emits `boot.img` `7a36485a...`, `payload.img` `d24c53eb...`, `kernel.macho` `d67aedaf...`, FD `a07fcb3e...`, payload seed `c75ce61c...`; M0 no-seed package emits `boot.img` `0e27b802...`, `payload.img` `75478aed...`; historical build15 (512 apfs-tool) and build16 (256) outputs remain in the test log below |
 | L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`, `a07fcb3e...`); reproducible rebuild remains open |
-| L5 package/boot | Root cause identified: UFS userdata root lost | The old baseline's UFS OS/SystemOS root image was destroyed when stock ColorOS was booted. M0/M1/M1b/M2 and the standard package all reached XNU but fail at `UFS ROOT FAILURE: root manifest rejected` after `IOKitBSDInit returned 0`; clean 512 seed cannot replace the UFS root. Rebuild/flash `m userdata` is in progress; the phone is in fastboot with explicit userdata-flash authorization. Previous status rows describe the pre-userdata pins and are historical. |
+| L5 package/boot | Boot verified (SpringBoard) | After stock ColorOS destroyed the UFS root, M0/M1/M1b/M2 and the standard package all failed at `UFS ROOT FAILURE: root manifest rejected`; the clean 512 seed could not replace the UFS root. Rebuilding `userdata-root.img` with the verified Apple OS/SystemOS windows and vroot tables and flashing it restored the root. The standard image booted to SpringBoard with a 1209 USB console. The current-pin kernel/package rebuild is in progress; previous rows describe pre-userdata pins. |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
