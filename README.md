@@ -128,8 +128,11 @@ BaseTools and the UEFI CLANGPDB target are host tools and cannot use it for
 glibc headers.  The workspace additionally installed the Fedora multilib
 headers (`glibc-devel.i686`, `libstdc++-devel.i686`) for the 32-bit BaseTools
 utilities.  `products.toml` package.extra_env pins the firmware build to the
-Fedora host compiler (`CC=/usr/bin/gcc`, `CLANG_BIN=/usr/bin/`) while the
-kernel adapter retains `/opt/unixnu-linux`'s XNU toolchain.
+Fedora host compiler (`CC=/usr/bin/gcc`, `CLANG_BIN=/usr/bin/`) and puts
+host `/usr/bin` binutils ahead of the XNU CLT `as`/`ld` shims in `PATH`
+(the XNU CLT assembler is an Apple-target clang wrapper and rejects GNU
+assembler flags).  The kernel adapter retains `/opt/unixnu-linux`'s XNU
+toolchain.
 
 ## Local payload inputs
 
