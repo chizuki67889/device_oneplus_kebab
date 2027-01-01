@@ -16,8 +16,8 @@ YouNiXNU build flow.
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel SHA-256 `d67aedaf...`, with the legacy watchdog owner policy and AppleARMCPU xpu personality |
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
-| L5 package build | Verified | `m package` emits `boot.img` (12,296,192 B, SHA-256 `049a901d...`), `payload.img` (64 MiB, SHA-256 `380e478e...`), `kernel.macho` (`d67aedaf...`) and `package.manifest.json` |
-| L5 package/boot | Image built; hardware blocked on Data seed | `payload.json` has `trust_cache_sha256=7416ca4f...` but `data_ramdisk_sha256=null`; the image will stop at `KEBAB INIT: no Data seed`; platform seed is supplied via `UNIXNU_UNIQUE_CHIP_ID` and is not stored |
+| L5 package build | Verified (seeded) | `m package` emits `boot.img` (12,873,728 B, SHA-256 `c4550f98...`), `payload.img` (64 MiB, SHA-256 `4f08f24b...`), `kernel.macho` (`d67aedaf...`) and `package.manifest.json`; `payload.json` has both `trust_cache_sha256=7416ca4f...` and `data_ramdisk_sha256=d8f62a8b...` |
+| L5 package/boot | Seeded image built; hardware validation pending | The replacement Data seed has volume UUID `3CA97C2F...` and is packed into the payload; the platform seed is supplied via `UNIXNU_UNIQUE_CHIP_ID` and is not stored; `hardware_tested=false` |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -144,21 +144,23 @@ ADT DTB as `dtb/hardware.dtb.adt-backup` and then puts the live DTB at
 
 ### Package result (this workspace)
 
-- `boot.img`: 12,296,192 bytes, SHA-256
-  `049a901d7d398cab3fe386b63c355565ac2eeb8c945c1111b83a7a1e9a1b3413`
+- `boot.img`: 12,873,728 bytes, SHA-256
+  `c4550f98a79ecf12f9d1a80b90fa878834a285ca020d5ef06bcf4b3032d91859`
 - `payload.img`: 67,108,864 bytes, SHA-256
-  `380e478e3dd0fcd11f74a7e82e7d7777881e749b171445191ba4c9f957b8543f`
+  `4f08f24bb2a77523d84e3ad374ea288dd2dab1f711ff08aaf0bed0b94c00445c`
 - `kernel.macho`: 47,841,280 bytes, SHA-256
   `d67aedafe77aa189cdbd74dcf61a7c32a95417f0f5b62ae458a06f6d16ea0835`
 - `boot.json`: header version 2, live DTB `8ba6ed34...`, firmware FD
-  `4401c5f8fa67e4a9ce8dfb093a61411f3579c95aa0ff73b62c8897174a1641c5`
-- `payload.json`: trust cache `7416ca4f...`, `data_ramdisk_sha256=null`,
+  `8a68f8e9caca4f92e2c62ccd4f2ceeaca7d21465c1188d907bc5964538b1ce4e`
+- `payload.json`: trust cache `7416ca4f...`, Data seed `d8f62a8b...`,
   `hardware_tested=false`
 
 The old port's hardware-validated final image had firmware FD `267c9dfd...`
 and kernel `d0787ff9...`; this refactor build's FD and kernel differ (host
-clang 23 / current repository touch source), so hardware boot is still
-unvalidated.
+clang 23 / current repository touch source / replacement seed), so hardware
+boot is still unvalidated.  The UEFI FD also changed between the first
+refactor package build (`4401c5f8...`) and this seeded build (`8a68f8e9...`)
+although the UEFI sources were unchanged; this needs a reproducibility check.
 
 ### Package host compiler
 
@@ -204,23 +206,39 @@ bundle has SHA-256
 unchanged modules match `da88460e...` and `d121ba89...` from the old kebab
 port.
 
-The Data seed is not in this checkout.  It must be an APFS Data seed whose
-volume UUID matches the hardcoded UUID in
-`patches/xnu-10063/10063-kebab-owner-data-mount.patch`
-(`3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36`).  A seed built with a different UUID
-requires changing that patch and rebuilding the kernel; a package without a
-Data seed will still build but stops at `KEBAB INIT: no Data seed` on hardware.
+The old host artifacts `analysis/16k-normal-fw-noreset-3edcb524-boot.img` and
+`analysis/kebab-data-seed.dbr` are not present.  A read-only EDL recovery of
+the phone found that `boot_a` and `boot_b` are stock ColorOS 14.0.0.602 boot
+images (SHA-256 `cb4e546f...`), not the old build18 image; `vm-system_a` holds
+an old KEBABESP payload volume (kernel.macho + ADT, no seed) and
+`vm-system_b` is empty.  The old 512 MiB Data seed was therefore not
+recoverable from the phone or the available host/Windows/WSL files.
 
-The old kebab seed was built from the public iPadOS 17 OS image with
-`ye3912/apfs` (a macOS `hdiutil` workflow).  The workflow artifact is not
-mirrored here, so the old kebab port also keeps the seed out of git.  Two ways
-to supply one later are:
+For this build a replacement 256 MiB Data seed was prepared on Linux from the
+public `UniXNU-sirius` 21H461 release (tag `data-seed-256mib`, asset
+`sirius-data-seed-256mib.tar.gz.enc`; see
+<https://github.com/dddqmmx/UniXNU-sirius/releases/tag/data-seed-256mib>).  The
+asset is encrypted with the passphrase published in that repository's workflow:
 
-- run the `ye3912/apfs` workflow or a macOS host to build a new 21H461 seed,
-  then update the UUID in the kebab owner-data-mount patch; or
-- recover the old seed from the payload of the last flashed boot image (the
-  phone's `boot_a` still holds the build18 image), which requires an explicit
-  partition dump and user approval.
+- source raw APFS seed: 256 MiB, original 21H461 factory `/private/var`
+  (39 files, 611,715 bytes), original volume UUID
+  `34EA89AE-A15A-48BF-8B4D-D6430EC25ED6`, no owner keybag, no personal data;
+- all three APFS `APSB` volume superblocks were changed to the kernel's
+  hardcoded UUID `3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36` with the Fletcher64
+  checksums recomputed;
+- DarwinBoot's `packed_ramdisk.pack` produced the DBRDISK1 seed
+  (`logical=256 MiB`, encoded 1,028,224 bytes, SHA-256
+  `d8f62a8b09984507d6d32d237fec482106ab7215e4d450b9a7243f06e654cef7`), which
+  is installed in the ignored `.cache/inputs/kebab-data-seed-256.dbr` and
+  named by `unixnu.local.toml`.
+
+The kernel still uses the hardcoded UUID in
+`patches/xnu-10063/10063-kebab-owner-data-mount.patch`, so no kernel rebuild
+was needed.  The old seed was 512 MiB; if the 256 MiB mutable Data volume runs
+out of space, grow a seed with macOS `hdiutil`/`diskutil` or obtain a larger
+21H461 raw seed, patch the same UUID, and repack it.  The upstream-supported
+generator remains the macOS `hdiutil` workflow (`ye3912/apfs` or UniXNU's
+`scripts/make-data-seed.py`).
 
 The Linux XNU toolchain is installed by `external/unixnu/scripts/linux/setup-toolchain.py`
 to `/opt/unixnu-linux`. The product's legacy adapter exports `CLT_PREFIX` and the
