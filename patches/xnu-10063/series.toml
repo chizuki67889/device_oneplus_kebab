@@ -357,3 +357,19 @@ reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab
 owner = "kebab-port"
 review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
 origin = "UniXNU-kebab:patches/xnu:10063-kebab-launchd-disabled.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-early-usb.patch"
+sha256 = "0ba2c6279d3028bfa2c97da86bd99aa4913a2cddb594563dab761d2df24c8256"
+reason = "M1 diagnostic: start kebab USB console before bsd_autoconf to capture early boot failures."
+owner = "kebab-port"
+review_when = "Diagnostic only; remove after early failure capture."
+origin = "local:diagnostic M1"
+
+[[patch]]
+file = "10063-kebab-early-usb-wait.patch"
+sha256 = "14815594b738a6747bc1a9bea234e1a28ecd6f1235e70654f26bb4547131b6ba"
+reason = "M1b diagnostic: busy-wait 5s after early USB start so the host can capture bsd_autoconf logs."
+owner = "kebab-port"
+review_when = "Diagnostic only; remove after early failure capture."
+origin = "local:diagnostic M1b"
