@@ -16,14 +16,21 @@ Target: **iPadOS 17.7.11 (`21H461`)** (`uni_kebab-ipados17-reference`), XNU
 SoC repository: [`chizuki67889/sm8250_common`](https://github.com/chizuki67889/sm8250_common)
 (`hardware/qcom/sm8250`; YouNiXNU org adoption pending).
 
+Kernel base: `kernel/common` (UCK `uck-10063`, base `9b7036a`, XNU 10063.141.1).
+The org-standard `legacy_adapter` build scripts remain, matching
+`device_xiaomi_sheng` and `device_nothing_pong`.
+
 ## Publication
 
 - Device repository: <https://github.com/chizuki67889/device_oneplus_kebab>
 - Partial-block VerifiedRoot fix PR #2: merged into `YouNiXNU/build`
   (<https://github.com/YouNiXNU/build/pull/2>; official build pin `fe23ba0`).
 - iPadOS 17 OS profile PR: <https://github.com/YouNiXNU/manifest/pull/2>
-- Local formal manifest branch: `chizuki67889/manifest` `kebab-formal`
-  (`8c7beae`; upstream profile plus official build pin `fe23ba0`)
+- Native UCK manifest branch: `chizuki67889/manifest` `kebab-uck`
+  (`e8b0234`; ipados17 profile, official build pin `fe23ba0`, and
+  `kernel_common` pinned to the `uck-10063` base `9b7036a`)
+- `uck-10063` branch: <https://github.com/chizuki67889/kernel_common/tree/uck-10063>
+  (base tree identical to Apple `xnu-10063.141.1`; YouNiXNU org branch pending)
 - `sm8250_common` SoC repository: <https://github.com/chizuki67889/sm8250_common>
   (`9eafb4d`; aligned with the YouNiXNU org SoC common layout)
 - The repositories remain under `chizuki67889` until the YouNiXNU org transfer;
@@ -74,8 +81,8 @@ The M1/M1b early-USB diagnostics are preserved off main on the published
 `diagnostic/m1-early-usb` branch (commit `103c870`).
 
 Local boot verification and formal provenance are complete. With the local
-profile manifest (`chizuki67889/manifest@kebab-formal`, official build pin
-`fe23ba0`, published device repository), `m nothing` reports `workspace_clean=true`,
+native manifest (`chizuki67889/manifest@kebab-uck`, official build pin
+`fe23ba0`, UCK `uck-10063` base, published device repository), `m nothing` reports `workspace_clean=true`,
 `pins_matched=true`, `all_manifest_repos_present=true`,
 `has_local_overrides=false`, `has_manifest_overrides=false`, and
 `formal_acceptance_eligible=true`. The device repository is published, the
@@ -86,10 +93,20 @@ onboarding, and upstream review. The current target uses the
 `global:reference` variant, which the release policy treats as the
 non-release migration baseline.
 
-The currently booted phone image was built before the build PR merge
-(`build` `49ece72`, `kernel_common` `829e086`); the official manifest now pins
-`build` `fe23ba0` and `kernel_common` `7e8e5f`. Rebuilding and reflashing the
-kernel/package to the newer pins has not been done.
+## Native UCK build (2027-01-01)
+
+The native UCK rebuild completed with `kernel_common` on the `uck-10063` base
+(`9b7036a`) and the local `kebab-uck` manifest branch:
+
+- kernel: `a7f895dc9509448ee5cba4f4f9c26dd477048aff5f6429452274eee7141c23da`
+- package `boot.img`: `31e7d582328c6799598556c58ab03f5b7338cbe5a73e1974a0d9f8682a9808d6`
+- package `payload.img`: `01a4dd357fb6592c1cae85c5b535df2787909d56b1b16e59a930a1c823a08af2`
+- `userdata-root.img`: `f7c29dc9ce667c4f9d4199fbf322028e41686edaf0075869d3fdc2b22689775d`
+
+The new boot image is saved as
+`.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`. The phone
+still runs the prior image (kernel `2b3515df...`, boot `4d036fdb...`); the UCK
+boot/package has not been flashed or boot-tested yet.
 
 Apple inputs, private stock backups, test images, and EDL tools remain
 outside the declared repositories in the workspace `.kebab-proprietary/`
@@ -141,10 +158,12 @@ adapter's BCM2837 constant.
 
 ## Build
 
-The refactored workspace is initialized with the YouNiXNU manifest. The
-iPadOS 17 OS profile is published in `chizuki67889/manifest` PR #2; the local
-formal manifest branch `kebab-formal` includes it and uses the official
-`YouNiXNU/build` pin (`fe23ba0`).
+The native UCK target uses the local `chizuki67889/manifest` `kebab-uck`
+branch. It combines the upstream manifest, the `ipados17` profile from PR #2,
+the official `YouNiXNU/build` pin (`fe23ba0`), and `kernel_common` pinned to
+the fork's `uck-10063` base (`9b7036a`). Official YouNiXNU main still pins
+`uck-12377`; the `uck-10063` branch and the manifest pin are pending org
+adoption.
 
 ```sh
 export PATH=/opt/unixnu-linux/CommandLineTools/usr/bin:/opt/unixnu-linux/XcodeDefault.xctoolchain/usr/bin:/opt/unixnu-linux/bin:$PATH
@@ -165,8 +184,8 @@ UNIXNU_UNIQUE_CHIP_ID=YOURSEED m package
 `Cryptex1,SystemOS` and writes `userdata/userdata-root.img`; flashing it to
 the `userdata` partition recreates the UFS root. This is destructive to the
 current ColorOS userdata. The platform pins must be the current YouNiXNU manifest (`build` `fe23ba0` /
-`kernel_common` `7e8e5f` / `external/unixnu` `042e974`); the older Jan-1 build
-pin has no `m userdata` support.
+`external/unixnu` `042e974`); `kernel_common` must be the native `uck-10063`
+branch for this target. The older Jan-1 build pin has no `m userdata` support.
 
 The package build in this workspace used the legacy development seed from the
 restored touch report; use the repository's real `UNIXNU_UNIQUE_CHIP_ID`

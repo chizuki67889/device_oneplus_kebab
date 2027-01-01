@@ -53,7 +53,7 @@ ramdisk_max_bytes = 14680064
 bootimg_header_version = 2
 
 [kernel]
-source_path = "external/refer/xnu"
+source_path = "kernel/common"
 configuration = "DEVELOPMENT"
 target_arch = "arm64"
 build_entry = "build/bin/uni-legacy-kernel"

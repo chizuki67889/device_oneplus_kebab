@@ -13,10 +13,13 @@
 
 SoC 仓库：[`chizuki67889/sm8250_common`](https://github.com/chizuki67889/sm8250_common)（`hardware/qcom/sm8250`；等待转入 YouNiXNU org）。
 
+Kernel base：`kernel/common`（UCK `uck-10063`，base `9b7036a`，XNU 10063.141.1）；保留 org 标准的 `legacy_adapter` build scripts（与 `device_xiaomi_sheng`、`device_nothing_pong` 相同）。
+
 ## 当前状态
 
 - 手机当前可启动至 **SpringBoard**（iPadOS 17.7.11 / XNU 10063），UFS `userdata` 已用 `m userdata` 重建并恢复。
-- 当前手机上的 boot image 是在 build PR 合并前建的（`build` `49ece72`、`kernel_common` `829e086`）；官方 manifest 现已 pin `build` `fe23ba0`、`kernel_common` `7e8e5f`。尚未用新 pin 重建并重刷 kernel/package。
+- Native UCK kernel/package/userdata 已重建完成（kernel `a7f895dc...`、boot `31e7d582...`、payload `01a4dd35...`、userdata `f7c29dc9...`）；新 boot 存于 `.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`。
+- 手机目前仍跑旧 image（kernel `2b3515df...`、boot `4d036fdb...`）；UCK 新 boot 尚未刷机或实测。
 - 物理 S3908 touch、GPU/Metal、Wi‑Fi、audio、cellular 仍未完成；启动触控为 synthetic HID。
 - 仍使用旧 `UniXNU-kebab` hardware/package tree 作为 refactored build 的 legacy adapter。
 
@@ -25,7 +28,8 @@ SoC 仓库：[`chizuki67889/sm8250_common`](https://github.com/chizuki67889/sm82
 - Device repo：<https://github.com/chizuki67889/device_oneplus_kebab>
 - 官方 build 修正 PR #2：已合并（<https://github.com/YouNiXNU/build/pull/2>，build pin `fe23ba0`）
 - iPadOS 17 OS profile PR #2：待 review（<https://github.com/YouNiXNU/manifest/pull/2>）
-- 本地 formal manifest branch：`chizuki67889/manifest` `kebab-formal`（`8c7beae`，含 profile 与官方 build pin）
+- Native UCK manifest branch：`chizuki67889/manifest` `kebab-uck`（`e8b0234`，含 `ipados17` profile、官方 build pin `fe23ba0` 与 `kernel_common` `uck-10063` base `9b7036a`）
+- `uck-10063` branch：<https://github.com/chizuki67889/kernel_common/tree/uck-10063>（base tree 与 Apple `xnu-10063.141.1` 相同；等待 YouNiXNU org 建 branch）
 - SoC repo：`chizuki67889/sm8250_common`（`9eafb4d`；等待 org 收錄）
 - 仓库目前仍在 `chizuki67889` 下；local manifests 暂时使用 `remote="chizuki"`，转入 YouNiXNU org 后切换为 `younixnu`。
 
