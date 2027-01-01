@@ -97,6 +97,11 @@ product's prelink slide/roots/early-security settings and stages that reference
 before the archives.  The refactored final prelink runs later and replaces it
 with the kernel that includes the archives.
 
+`scripts/build-sm8250-touch-hid.py` overrides the legacy touch helper to accept
+the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
+workspace's `7effbe...` source.  Both sources pass the helper's 21H461
+instruction/ABI checks and compile.
+
 ## Local payload inputs
 
 The refactored package runner deliberately does not pass the legacy
