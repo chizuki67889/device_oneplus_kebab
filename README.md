@@ -95,6 +95,17 @@ volume UUID matches the hardcoded UUID in
 requires changing that patch and rebuilding the kernel; a package without a
 Data seed will still build but stops at `KEBAB INIT: no Data seed` on hardware.
 
+The old kebab seed was built from the public iPadOS 17 OS image with
+`ye3912/apfs` (a macOS `hdiutil` workflow).  The workflow artifact is not
+mirrored here, so the old kebab port also keeps the seed out of git.  Two ways
+to supply one later are:
+
+- run the `ye3912/apfs` workflow or a macOS host to build a new 21H461 seed,
+  then update the UUID in the kebab owner-data-mount patch; or
+- recover the old seed from the payload of the last flashed boot image (the
+  phone's `boot_a` still holds the build18 image), which requires an explicit
+  partition dump and user approval.
+
 The Linux XNU toolchain is installed by `external/unixnu/scripts/linux/setup-toolchain.py`
 to `/opt/unixnu-linux`. The product's legacy adapter exports `CLT_PREFIX` and the
 other XNU 10063 build variables; the shell `PATH` must include the prefix bin
