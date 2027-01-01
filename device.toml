@@ -22,4 +22,4 @@ platform = ["ArmDTPlatform", "ArmCpu"]
 [provenance]
 license_status = "BSD-2-Clause-Patent (top-level LICENSE; imported XNU patches and board files preserve their original licenses)"
 upstream_origin = "https://github.com/chizuki67889/UniXNU-kebab.git@a521d66f3bd7d9ce161fe38189bffc1132593551"
-notes = "First YouNiXNU refactor port of the legacy iPadOS 17.7.11 / XNU 10063 kebab device tree with the SM8250 common SoC repository; the current product pins 53e8dd11ac4e85ec3e20a3abe49043d6b3890e16. Legacy adapter metadata keeps its historical 023fa07a pin."
+notes = "First YouNiXNU refactor port of the legacy iPadOS 17.7.11 / XNU 10063 kebab device tree with the SM8250 common SoC repository; the current product pins 24403544cde4473281bc6ed689949f82357a24b1. Legacy adapter metadata keeps its historical 023fa07a pin."

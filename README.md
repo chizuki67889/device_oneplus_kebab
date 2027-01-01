@@ -16,7 +16,7 @@ YouNiXNU build flow.
 - Local formal manifest branch: `chizuki67889/manifest` `kebab-formal`
   (`abe6b46`, pins build to the vroot fix commit)
 - `sm8250_common` SoC repository: <https://github.com/chizuki67889/sm8250_common>
-  (`53e8dd1`, includes `patches/xnu-10063/series`, prepared for YouNiXNU org adoption)
+  (`2440354`, includes `patches/xnu-10063/series`, prepared for YouNiXNU org adoption)
 
 ## Boot result: UFS userdata restored after the stock ColorOS wipe (2027-01-01)
 
