@@ -256,7 +256,7 @@ AR = "/usr/bin/ar"
 LD = "/usr/bin/ld"
 # Host binutils must precede the XNU CLT shims: gcc invokes the assembler from
 # PATH and the CLT as/ld shims are Apple-target clang wrappers.
-PATH = "{tree}/.cache/shim-bin:{top}/build/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/unixnu-linux/bin:/home/chizuki/.local/bin:/home/chizuki/bin:/opt/unixnu-linux/XcodeDefault.xctoolchain/usr/bin:/opt/unixnu-linux/CommandLineTools/usr/bin"
+PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/unixnu-linux/bin:/opt/unixnu-linux/XcodeDefault.xctoolchain/usr/bin:/opt/unixnu-linux/CommandLineTools/usr/bin"
 
 [product.releases.ipados17.package.uefi_defines]
 ENABLE_SECUREBOOT = "0"
