@@ -18,7 +18,7 @@ YouNiXNU build flow.
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
 | L5 package build | Verified (seeded builds) | `m package` passes with both the 512 MiB (build15) and 256 MiB (build16) Data seeds; build16 (current `unixnu.local.toml`) emits `boot.img` `05f9c61e...`, `payload.img` `5451cf87...`, `kernel.macho` `d67aedaf...`, FD `828e10c0...`, payload seed `d8f62a8b...`; build15 emits `boot.img` `c7aa7a0c...`, `payload.img` `ee04395a...`, FD `d4b60957...`, payload seed `6113eb2a...` |
 | L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; both old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`); reproducible rebuild remains open |
-| L5 package/boot | Hardware tests failing; XNU screen log only | 512 and 256 MiB seed images reach the XNU screen log but never enumerate 1209:0001 and fall to 900E (512 about 40 s; 256 stays on XNU log for over 60 s then also falls). The old pre-noreset backup kernel with 256 seed also falls to 900E. Stock `boot_a` was restored after each completed failure; the last 256 MiB diagnostic is currently in 900E and needs recovery. Root cause is still the new kernel/current touch source or the new payload/ADT/trust cache. Old `7effbe` source and old kernel `d0787ff9` remain missing; see the package result test log |
+| L5 package/boot | Hardware tests failing; XNU screen log only | 512 and 256 MiB seed images reach the XNU screen log but never enumerate 1209:0001 and fall to 900E (512 about 40 s; 256 stays on XNU log for over 60 s then also falls). The old pre-noreset backup kernel with 256 seed also falls to 900E. Stock `boot_a` was restored after each test and the phone is back on stock ColorOS; hardware testing is paused at the user's request. Root cause is still the new kernel/current touch source or the new payload/ADT/trust cache. Old `7effbe` source and old kernel `d0787ff9` remain missing; see the package result test log |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -197,8 +197,9 @@ Read-only EDL dumps after the failures (`abl_log`, `kernel_log`, `logdump`,
 `logfs`) contained only stock Qualcomm ABL/UEFI messages and the stock Android
 kernel log; no XNU/KEBAB/panic record was persisted.  The XNU output was only
 visible on the phone screen; its last lines have not been captured yet.  The
-phone was left in 900E after the last test and needs a power-cycle to fastboot
-and a stock restore.
+phone was restored to stock `boot_a` from
+`.cache/images/stock-boot_a.original.img` and is back on stock ColorOS; hardware
+testing is paused at the user's request.
 
 The 512 MiB apfs-tool-grown seed is strongly suspected of causing the earlier
 900E; the 256 MiB seed gets further but still fails.  Remaining suspects are
@@ -216,6 +217,13 @@ not in public history, and neither repo has releases.  The old `7effbe...`
 source, old kernel `d0787ff9...`, old final image and old 512 MiB seed are
 therefore still needed from an old workspace or other backup for a clean
 old-kernel comparison.
+
+The next useful evidence is the last XNU screen-log lines from the 256 MiB seed
+test (or a new run with a photo), or a backup of the old `7effbe...` touch
+source, old kernel `d0787ff9...`, old final image or old workspace.  The 512 MiB
+apfs-tool seed is the first suspect for the earlier 900E; the 256 MiB seed gets
+further but does not boot, and the new kernel/current touch source and the new
+payload/ADT/trust cache remain suspects.
 
 ### Package host compiler
 
