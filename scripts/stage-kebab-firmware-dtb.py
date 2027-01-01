@@ -37,7 +37,7 @@ def main() -> int:
         return 2
     source = Path(device) / "kebab-assets" / "live.dtb"
     if not source.is_file():
-        print(f"{source} is missing; place the live kebab DTB in .kebab-proprietary/firmware/live.dtb", file=sys.stderr)
+        print(f"{source} is missing; place the live kebab DTB in device/oneplus/kebab/firmware/live.dtb", file=sys.stderr)
         return 1
     digest = sha256(source)
     if digest != EXPECTED_SHA256:

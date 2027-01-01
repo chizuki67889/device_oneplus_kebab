@@ -79,9 +79,11 @@ non-release migration baseline.
 | L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`, `a07fcb3e...`); reproducible rebuild remains open |
 | L5 package/boot | Boot verified (SpringBoard) | After stock ColorOS destroyed the UFS root, M0/M1/M1b/M2 and the standard package all failed at `UFS ROOT FAILURE: root manifest rejected`; the clean 512 seed could not replace the UFS root. Rebuilding `userdata-root.img` with the verified Apple OS/SystemOS windows and vroot tables and flashing it restored the root. Both the standard image and the rebuilt current-pin kernel/package image booted to SpringBoard with a 1209 USB console. Previous rows describe pre-userdata pins. |
 
-The live device tree is `kebab.dtb` at the workspace root (SHA-256
-`8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it lives outside the tracked repositories in
-`.kebab-proprietary/firmware/live.dtb`.
+The live device tree is frozen as `firmware/live.dtb` in this repository
+(SHA-256 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`);
+the workspace root `kebab.dtb` is a copy.  This is the phone's small firmware
+FDT used by the ABL; Apple images and the stock boot backup remain outside
+Git under the workspace `.kebab-proprietary/` directory.
 
 The package preflight replaces `dtb/hardware.dtb` with that live tree before
 bootimg, because the OnePlus 8T ABL needs the phone's firmware FDT.  The
@@ -359,11 +361,13 @@ toolchain.
 The refactored package runner deliberately does not pass the legacy
 `--trust-cache` / `--data-ramdisk` flags by itself.  The legacy `unixnu`
 payload step reads them from `unixnu.local.toml` at the temporary legacy-tree
-root; `products.toml` stages the repository-local file there with
+root; `products.toml` stages the local file from
+`.kebab-proprietary/unixnu.local.toml` there with
 `package.symlink_maps`.
 
-Copy `unixnu.local.toml.example` to the ignored `unixnu.local.toml` and set
-absolute paths:
+Copy `unixnu.local.toml.example` to
+`.kebab-proprietary/unixnu.local.toml` (outside the tracked repositories)
+and set absolute paths:
 
 ```toml
 [build]
