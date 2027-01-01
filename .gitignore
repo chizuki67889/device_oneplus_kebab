@@ -1,3 +1,4 @@
 .cache/
 
 unixnu.local.toml
+__pycache__/

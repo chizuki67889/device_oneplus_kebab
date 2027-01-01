@@ -14,7 +14,7 @@ YouNiXNU build flow.
 | L1 config | Verified | `lunch uni_kebab-ipados17-reference`; `m nothing` |
 | L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
-| L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel carries the legacy watchdog owner policy and AppleARMCPU xpu personality |
+| L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel SHA-256 `d67aedaf...`, with the legacy watchdog owner policy and AppleARMCPU xpu personality |
 | L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
 | L5 package/boot | Blocked on Data seed | The original `21H461-trustcache.bundle` was regenerated from the IPSW and is staged; `kebab-data-seed.dbr` is still missing |
 
@@ -109,6 +109,12 @@ The bootstrap reference prelink skips the watchdog policy (its archive has not
 been built yet) but still receives the xpu personality change; the archive
 scripts and the watchdog archive use that updated reference/plan.  The final
 prelink runs after the archives and applies both adaptations.
+
+In this workspace the verified refactored build emits
+`out/uni_kebab-ipados17/global__reference/kernel/obj/kernel.macho`
+(SHA-256 `d67aedafe77aa189cdbd74dcf61a7c32a95417f0f5b62ae458a06f6d16ea0835`);
+its `kernel.json` `candidate_sha256` matches, and the plan carries the
+`board_owner_watchdog_policy` receipt.
 
 `scripts/build-sm8250-touch-hid.py` overrides the legacy touch helper to accept
 the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
