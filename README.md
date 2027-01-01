@@ -52,19 +52,30 @@ The current build (`49ece72`) vroot-hash step incorrectly requires the OS raw
 image size to be a multiple of 4096. This iPadOS 17 OS image (6,077,580,800
 bytes) has a 1,536-byte tail; the signed Apple table has 1,483,785 entries
 and hashes that tail as its actual bytes. A local fix is in
-`build/uni/legacy_userdata.py` (patch saved at
-`analysis/younixnu-build-userdata-partial-block.patch`); the correct OS table
-was also verified from the old `OS.vroot`. The fix is not in YouNiXNU/build
-yet and needs upstreaming. The M1/M1b early-USB diagnostics are preserved
-off main on local branch `diagnostic/m1-early-usb` (commit `103c870`).
+`build/uni/legacy_userdata.py`, submitted as
+<https://github.com/YouNiXNU/build/pull/2>; the developer-workspace patch is
+`analysis/younixnu-build-userdata-partial-block.patch`. The correct OS table
+was also verified from the old `OS.vroot`. Upstream merge is still pending.
+The M1/M1b early-USB diagnostics are preserved off main on the published
+`diagnostic/m1-early-usb` branch (commit `103c870`).
 
-Local boot verification is complete. The device repository is published, the
+Local boot verification and formal provenance are complete. With the fork
+pins (`chizuki67889/manifest@kebab-formal`, build fix `3a40132`, published
+device repository), `m nothing` reports `workspace_clean=true`,
+`pins_matched=true`, `all_manifest_repos_present=true`,
+`has_local_overrides=false`, `has_manifest_overrides=false`, and
+`formal_acceptance_eligible=true`. The device repository is published, the
 `ipados17` profile is in manifest PR #2, and the partial-block vroot fix is in
-build PR #2; the local formal manifest pins the build fix commit. Official
-YouNiXNU formal acceptance/release still depends on upstream review and merge
-of those PRs and on the device repository being accepted; the current target
-uses the `global:reference` variant, which the release policy treats as the
+build PR #2. Official YouNiXNU acceptance/release still waits for upstream
+review/merge and device-repository onboarding; the current target uses the
+`global:reference` variant, which the release policy treats as the
 non-release migration baseline.
+
+Apple inputs, private stock backups, test images, and EDL tools remain
+outside the declared repositories in the workspace `.kebab-proprietary/`
+directory. Only the small live firmware DTB (`firmware/live.dtb`) and the
+local payload path configuration (`unixnu.local.toml`) are tracked in this
+repository.
 
 ## Status (2027-01-01)
 
