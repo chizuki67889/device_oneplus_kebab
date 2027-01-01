@@ -25,7 +25,7 @@
   <project name="UniXNU-kebab" path="external/unixnu-kebab" remote="chizuki"
       revision="a521d66f3bd7d9ce161fe38189bffc1132593551" />
   <project name="sm8250_common" path="hardware/qcom/sm8250" remote="chizuki"
-      revision="9eafb4d15291783c2f5fe5f3892bf6aee986f129" />
+      revision="0acf42210b125b926d73eea057137013251fa7a9" />
   <project name="uefi-kebab" path="external/uefi-kebab" remote="chizuki"
       revision="09f91d4d81095472bf746e042815f57928845538" />
 

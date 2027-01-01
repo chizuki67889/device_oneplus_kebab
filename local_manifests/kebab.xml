@@ -30,7 +30,7 @@
       name="sm8250_common"
       path="hardware/qcom/sm8250"
       remote="chizuki"
-      revision="9eafb4d15291783c2f5fe5f3892bf6aee986f129" />
+      revision="0acf42210b125b926d73eea057137013251fa7a9" />
 
   <!-- XNU source required by kernel-prep; Apple build references, drivers,
        prelink, UEFI, and packaging dependencies are in kebab-kernel.xml. -->
