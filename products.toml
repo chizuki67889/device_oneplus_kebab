@@ -243,6 +243,18 @@ drivers = ["external/drivers", "external/unixnu-kebab/drivers"]
 kebab-assets = ["device/oneplus/kebab/.cache/firmware"]
 kebab-scripts = ["device/oneplus/kebab/scripts"]
 
+[product.releases.ipados17.package.extra_env]
+# EDK2 BaseTools and the UEFI CLANGPDB build are host tools.  The XNU CLT
+# clang on PATH targets arm64e-apple-macos and cannot compile glibc headers.
+# Force the Fedora host compiler/LLVM for the package/firmware steps; the
+# kernel build keeps the XNU toolchain via its own legacy adapter environment.
+CLANG_BIN = "/usr/bin/"
+CC = "/usr/bin/gcc"
+CXX = "/usr/bin/g++"
+AS = "/usr/bin/gcc"
+AR = "/usr/bin/ar"
+LD = "/usr/bin/ld"
+
 [product.releases.ipados17.package.uefi_defines]
 ENABLE_SECUREBOOT = "0"
 DEVICE_MODEL = "0"

@@ -121,6 +121,16 @@ the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
 workspace's `7effbe...` source.  Both sources pass the helper's 21H461
 instruction/ABI checks and compile.
 
+### Package host compiler
+
+The Linux XNU CLT `clang` on the kernel PATH targets arm64e-apple-macos; EDK2
+BaseTools and the UEFI CLANGPDB target are host tools and cannot use it for
+glibc headers.  The workspace additionally installed the Fedora multilib
+headers (`glibc-devel.i686`, `libstdc++-devel.i686`) for the 32-bit BaseTools
+utilities.  `products.toml` package.extra_env pins the firmware build to the
+Fedora host compiler (`CC=/usr/bin/gcc`, `CLANG_BIN=/usr/bin/`) while the
+kernel adapter retains `/opt/unixnu-linux`'s XNU toolchain.
+
 ## Local payload inputs
 
 The refactored package runner deliberately does not pass the legacy
