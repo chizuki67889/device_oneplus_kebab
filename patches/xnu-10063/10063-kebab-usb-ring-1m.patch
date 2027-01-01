@@ -1,0 +1,11 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -193,7 +193,7 @@
+ volatile uint32_t kebab_usb_dbg_in, kebab_usb_dbg_head, kebab_usb_dbg_tail, kebab_usb_dbg_tx;
+ 
+ #define DATA_EP_MASK    ((1u << EP_BULK_OUT) | (1u << EP_BULK_IN) | (1u << EP_NOTIFY))
+-#define LOG_RING_SIZE  65536
++#define LOG_RING_SIZE  (1024 * 1024)
+ 
+ struct ud_endpoint {
+ 	uint32_t trb, length, ctl, resource;

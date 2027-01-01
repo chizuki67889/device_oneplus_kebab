@@ -1,0 +1,62 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -52,6 +52,7 @@
+ }
+ 
+ static void ud_bus_error_report(const char *when);
++static void ud_smmu_report(void);
+ 
+ /* Declared in arm/machine_routines.h, behind a guard this build does not
+  * satisfy; the negroni port spells it out for the same reason. */
+@@ -370,7 +371,15 @@
+ static int
+ ud_epcmd(unsigned ep, uint32_t cmd, uint32_t p0, uint32_t p1, uint32_t p2)
+ {
++	const uint32_t suspend = (1u << 6) | (1u << 8); /* SUSPHY | ENBLSLPM */
++	uint32_t phy;
++
+ 	if (ud.failed || ud.dead) return -3;
++	/* DWC3 HS/FS endpoint commands require both PHY suspend controls off.
++	 * Linux and QcomXnuUsbDebug clear them around every endpoint command,
++	 * not only before the core reset. */
++	phy = dwc_rd(GUSB2PHYCFG0);
++	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy & ~suspend);
+ 	dwc_wr(DEPCMDPAR0(ep), p0);
+ 	dwc_wr(DEPCMDPAR1(ep), p1);
+ 	dwc_wr(DEPCMDPAR2(ep), p2);
+@@ -379,11 +388,19 @@
+ 		uint32_t v = dwc_rd(DEPCMD(ep));
+ 		if (!(v & DEPCMD_CMDACT)) {
+ 			uint32_t status = (v >> 12) & 15;
++			if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
++			if (status) {
++				printf("KEBAB USB: ep%u cmd %u failed status %u DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x\n",
++				    ep, cmd, status, v, phy);
++			}
+ 			return status ? -(int)(16 + status) : 0;
+ 		}
+ 		kebab_usb_delay(1);
+ 	}
++	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
+ 	/* Command outcome is unknown: retain DMA ownership until a core fence. */
++	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x\n",
++	    ep, cmd, dwc_rd(DEPCMD(ep)), phy);
+ 	ud.failed = true;
+ 	kebab_usb_ep0_note(ud.ep0_req, NOTE_FAULT, 1);
+ 	return -1;
+@@ -1453,6 +1470,7 @@
+ 	dwc_wr(GEVNTCOUNT, dwc_rd(GEVNTCOUNT) & 0xffff);
+ 	ud.evt_pos = 0;
+ 	printf("KEBAB USB: event buffer at 0x%llx\n", (unsigned long long)(ud.dma_pa + UD_EVT));
++	ud_smmu_report();
+ 
+ 	ud.mps = 512;
+ 	ud.config_pending = ud.halt_pending = -1;
+@@ -1471,6 +1489,7 @@
+ 	if (ud_epcmd(EP0_OUT, DEPCMD_SETEPCONFIG, DEPCFG_PARAM0(EP_TYPE_CONTROL, 64, 0),
+ 	    DEPCFG_PARAM1(EP0_OUT), 0)) {
+ 		printf("KEBAB USB: step 2 failed\n");
++		ud_bus_error_report("step 2");
+ 		return;
+ 	}
+ 	printf("KEBAB USB: step 3 ep0 out resources\n");

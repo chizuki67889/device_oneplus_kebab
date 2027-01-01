@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# ADT/payload configuration for OnePlus 8T (kebab) on iPadOS 17.7.11 / 21H461.
+# Merged from the legacy UniXNU iPadOS 17.7.11 OS profile and the kebab
+# board.toml [payload]/[adt] tables.
+
+schema_version = 1
+
+[payload]
+dram_size = "0xC0000000"
+text_fixups = [
+    "dyld_shared_cache_arm64.15,421e8bc,28ad1bb0008544f9,c0035fd6008544f9",
+    "dyld_shared_cache_arm64.13,1b05bec,44008052,24008052",
+    "dyld_shared_cache_arm64.13,1b05b08,44008052,24008052",
+    "BTAudioHALPlugin,38bec,ffc300d1f44f01a9,000080d2c0035fd6",
+]
+
+[payload.adt]
+root_match_volume_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2"
+chip_id = "0x8250"
+owned_memory_size = "0xC0000000"
+packed_data_ramdisk = true
+unique_chip_id = "required"
+
+[adt.root.string]
+model = "iPad7,1"
+target-type = "J120"
+target-sub-type = "J120AP"
+compatible = "J120AP"
+manufacturer = "Apple Inc."
+secure-root-prefix = "md"
+
+[adt.chosen.string]
+osenvironment = "main"
+crypto-hash-method = "sha2-384"
+
+[adt.chosen.u32]
+certificate-production-status = 0
+effective-production-status-ap = 0
+certificate-security-mode = 1
+effective-security-mode-sep = 1
+amfi-only-platform-code = 1
+display-scale = 2
+display-rotation = 0
+
+[adt.defaults.u32]
+"kern.maxvnodes" = 66560
+sleep-disabled = 1
+
+[adt.product.string]
+product-name = "OnePlus 8T"
+product-description = "OnePlus 8T"
+model = "oneplus,kebab"
+artwork-device-idiom = "pad"
+artwork-display-gamut = "P3"
+compatible-device-fallback = "iPad6,7"
+
+[adt.product.u32]
+artwork-device-subtype = 2732
+artwork-scale-factor = 2
+
+[adt.product.bytes]
+"product-id" = "e9fefef6e6f9d12a5ba1a2551866cbbd749f0ec3"
+
+[adt.product.audio.u32]
+"wireless-splitter" = 1
+
+[adt.buttons.string]
+compatible = "buttons"
+device_type = "buttons"
+
+[adt.buttons.strings]
+button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+home-button-type = 2
+
+[generation]
+data = true
+trust = true
+addon = true
+root_policies = true
+default_test_unique_chip_id = "1122334455667788"
+normalizations = ["/device-tree/chosen/random-seed"]

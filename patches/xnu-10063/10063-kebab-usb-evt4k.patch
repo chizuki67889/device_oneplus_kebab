@@ -1,0 +1,111 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -162,8 +162,8 @@
+  * clean of one never writes back stale bytes over another.
+  */
+ #define UD_SIZE        4096
+-#define UD_EVT         0x0000      /* 1 KiB event buffer */
+-#define UD_EVT_SIZE    1024
++#define UD_EVT         0x0000      /* unused low offset; event ring has its own page */
++#define UD_EVT_SIZE    4096        /* DWC3/DWC31 programming guide size */
+ #define UD_TRB_OUT     0x0400
+ #define UD_TRB_IN      0x0440
+ #define UD_TRB_NOTIFY  0x0480
+@@ -205,6 +205,8 @@
+ 	vm_offset_t qs;
+ 	vm_offset_t dma;
+ 	uint64_t    dma_pa;
++	vm_offset_t evt;
++	uint64_t    evt_pa;
+ 	uint32_t    evt_pos;
+ 	uint32_t    events;
+ 	uint32_t    event_acked, event_discarded, resets, disconnects, fences;
+@@ -365,6 +367,31 @@
+ 	__asm__ volatile ("dsb sy" ::: "memory");
+ }
+ 
++/* event ring lives in its own 4 KiB page */
++static void
++ud_evt_to_dev(uint32_t off, uint32_t len)
++{
++	__asm__ volatile ("dsb sy" ::: "memory");
++	vm_size_t line = ud_cache_line();
++	for (vm_offset_t va = (ud.evt + off) & ~(line - 1);
++	    va < ud.evt + off + len; va += line) {
++		__asm__ volatile ("dc civac, %0" :: "r"(va) : "memory");
++	}
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++static void
++ud_evt_from_dev(uint32_t off, uint32_t len)
++{
++	__asm__ volatile ("dsb sy" ::: "memory");
++	vm_size_t line = ud_cache_line();
++	for (vm_offset_t va = (ud.evt + off) & ~(line - 1);
++	    va < ud.evt + off + len; va += line) {
++		__asm__ volatile ("dc ivac, %0" :: "r"(va) : "memory");
++	}
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
+ static void
+ ud_sleep_ms(unsigned ms)
+ {
+@@ -1160,8 +1187,8 @@
+ 	for (uint32_t done = 0; done < count && !ud.failed; done += 4) {
+ 		/* Invalidate each event's line. The device may append events into a
+ 		 * line already read earlier; never clean the event buffer here. */
+-		ud_from_dev(UD_EVT + ud.evt_pos, 4);
+-		uint32_t ev = *(volatile uint32_t *)(ud.dma + UD_EVT + ud.evt_pos);
++		ud_evt_from_dev(ud.evt_pos, 4);
++		uint32_t ev = *(volatile uint32_t *)(ud.evt + ud.evt_pos);
+ 		ud_event(ev);
+ 		ud.evt_pos = (ud.evt_pos + 4) % UD_EVT_SIZE;
+ 		dwc_wr(GEVNTCOUNT, 4); /* exactly this dispatched event, even on error */
+@@ -1227,8 +1254,8 @@
+ 	dwc_wr(GCTL, (dwc_rd(GCTL) & ~(3u << 12)) | (2u << 12));
+ 	dwc_wr(GUSB2PHYCFG0, dwc_rd(GUSB2PHYCFG0) & ~((1u << 6) | (1u << 8)));
+ 	dwc_wr(DCFG, dcfg);
+-	dwc_wr(GEVNTADRLO, (uint32_t)(ud.dma_pa + UD_EVT));
+-	dwc_wr(GEVNTADRHI, (uint32_t)((ud.dma_pa + UD_EVT) >> 32));
++	dwc_wr(GEVNTADRLO, (uint32_t)ud.evt_pa);
++	dwc_wr(GEVNTADRHI, (uint32_t)(ud.evt_pa >> 32));
+ 	dwc_wr(GEVNTSIZ, (1u << 31) | UD_EVT_SIZE);
+ 	uint32_t discarded = dwc_rd(GEVNTCOUNT) & 0xffff;
+ 	dwc_wr(GEVNTCOUNT, discarded);
+@@ -1414,6 +1441,18 @@
+ 		printf("KEBAB USB: DMA page has no physical backing\n");
+ 		return;
+ 	}
++	if (kmem_alloc(kernel_map, &ud.evt, 4096, KMA_DATA | KMA_NOFAIL,
++	    VM_KERN_MEMORY_BSD) != KERN_SUCCESS) {
++		printf("KEBAB USB: no event memory\n");
++		return;
++	}
++	ud.evt_pa = (uint64_t)ml_vtophys(ud.evt);
++	if (ud.evt_pa == 0) {
++		printf("KEBAB USB: event page has no physical backing\n");
++		return;
++	}
++	bzero((void *)ud.evt, 4096);
++	ud_evt_to_dev(0, 4096);
+ 	bzero((void *)ud.dma, UD_SIZE);
+ 	/* hand the whole arena to the device once, before anything else uses it */
+ 	ud_to_dev(0, UD_SIZE);
+@@ -1518,12 +1557,12 @@
+ 	}
+ 	dwc_wr(DEVTEN, DEVTEN_DEVICE);
+ 
+-	dwc_wr(GEVNTADRLO, (uint32_t)(ud.dma_pa + UD_EVT));
+-	dwc_wr(GEVNTADRHI, (uint32_t)((ud.dma_pa + UD_EVT) >> 32));
++	dwc_wr(GEVNTADRLO, (uint32_t)ud.evt_pa);
++	dwc_wr(GEVNTADRHI, (uint32_t)(ud.evt_pa >> 32));
+ 	dwc_wr(GEVNTSIZ, (1u << 31) | UD_EVT_SIZE);      /* bit 31 masks the interrupt */
+ 	dwc_wr(GEVNTCOUNT, dwc_rd(GEVNTCOUNT) & 0xffff);
+ 	ud.evt_pos = 0;
+-	printf("KEBAB USB: event buffer at 0x%llx\n", (unsigned long long)(ud.dma_pa + UD_EVT));
++	printf("KEBAB USB: event buffer at 0x%llx\n", (unsigned long long)ud.evt_pa);
+ 	ud_smmu_report();
+ 
+ 	ud.mps = 512;

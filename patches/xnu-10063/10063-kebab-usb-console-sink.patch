@@ -1,0 +1,42 @@
+--- a/osfmk/kern/printf.c
++++ b/osfmk/kern/printf.c
+@@ -890,13 +890,6 @@
+ 			extern void kebab_log_puts(const char *s);
+ 			extern void kebab_log_putc(char c);
+ 			kebab_log_puts(info_data.str);
+-			{
+-				extern void kebab_usb_log(const char *buf, size_t len);
+-				char *kebab_s = info_data.str;
+-				size_t kebab_n = 0;
+-				while (kebab_n < sizeof(info_data.str) && kebab_s[kebab_n]) kebab_n++;
+-				kebab_usb_log(kebab_s, kebab_n);
+-			}
+ 			kebab_log_putc('\n');
+ 		}
+ 		console_printbuf_clear(&info_data);
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -523,6 +523,8 @@
+ void
+ console_write(char *str, int size)
+ {
++	extern void kebab_usb_log(const char *buf, size_t len);
++	if (str && size > 0) kebab_usb_log(str, (size_t)size);
+ 	if (disableConsoleOutput) {
+ 		return;
+ 	}
+@@ -606,12 +608,14 @@
+  * @param c The character to print.
+  */
+ extern void kebab_log_putc(char c);
++extern void kebab_usb_log(const char *buf, size_t len);
+ 
+ void
+ console_write_unbuffered(char c)
+ {
+ 	/* KEBAB: kprintf() reaches the panel through here, not console_write_char() */
+ 	kebab_log_putc(c);
++	kebab_usb_log(&c, 1);
+ 
+ 	if (disableConsoleOutput) {
+ 		return;

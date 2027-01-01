@@ -1,0 +1,58 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -377,6 +377,7 @@
+ 	uint32_t phy;
+ 
+ 	if (ud.failed || ud.dead) return -3;
++	uint64_t cmd_start = mach_absolute_time();
+ 	/* DWC3 HS/FS endpoint commands require both PHY suspend controls off.
+ 	 * Linux and QcomXnuUsbDebug clear them around every endpoint command,
+ 	 * not only before the core reset. */
+@@ -401,8 +402,9 @@
+ 	}
+ 	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
+ 	/* Command outcome is unknown: retain DMA ownership until a core fence. */
+-	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x\n",
+-	    ep, cmd, dwc_rd(DEPCMD(ep)), phy);
++	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x ticks %llu\n",
++	    ep, cmd, dwc_rd(DEPCMD(ep)), phy,
++	    (unsigned long long)(mach_absolute_time() - cmd_start));
+ 	ud.failed = true;
+ 	kebab_usb_ep0_note(ud.ep0_req, NOTE_FAULT, 1);
+ 	return -1;
+@@ -1440,6 +1442,8 @@
+ 	printf("KEBAB USB: reset %s after %d ms, GCTL 0x%08x DCFG 0x%08x GSNPSID 0x%08x\n",
+ 	    (dwc_rd(DCTL) & DCTL_CSFTRST) ? "STUCK" : "done", i,
+ 	    dwc_rd(GCTL), dwc_rd(DCFG), dwc_rd(0xc120));
++	printf("KEBAB USB: reset state GCTL 0x%08x DCFG 0x%08x DCTL 0x%08x DSTS 0x%08x GSTS 0x%08x\n",
++	    dwc_rd(GCTL), dwc_rd(DCFG), dwc_rd(DCTL), dwc_rd(DSTS), dwc_rd(0xc118));
+ 	if (dwc_rd(DCTL) & DCTL_CSFTRST) {
+ 		return;
+ 	}
+@@ -1447,6 +1451,8 @@
+ 	/* device mode, high speed, address 0 */
+ 	dwc_wr(GCTL, (dwc_rd(GCTL) & ~(3u << 12)) | (2u << 12));
+ 	dwc_wr(DCFG, dwc_rd(DCFG) & ~(DCFG_SPEED_MASK | DCFG_ADDR_MASK));
++	printf("KEBAB USB: device mode GCTL 0x%08x DCFG 0x%08x DCTL 0x%08x DSTS 0x%08x GSTS 0x%08x\n",
++	    dwc_rd(GCTL), dwc_rd(DCFG), dwc_rd(DCTL), dwc_rd(DSTS), dwc_rd(0xc118));
+ 
+ 	/*
+ 	 * Number of receive packets, as dwc3_gadget_setup_nump() computes it:
+@@ -1495,6 +1501,8 @@
+ 	printf("KEBAB USB: step 1 startcfg\n");
+ 	if (ud_epcmd(EP0_OUT, DEPCMD_DEPSTARTCFG, 0, 0, 0)) {
+ 		printf("KEBAB USB: DEPSTARTCFG failed\n");
++		ud_bus_error_report("startcfg");
++		ud_smmu_report();
+ 		return;
+ 	}
+ 	{
+@@ -1508,6 +1516,8 @@
+ 		for (unsigned ep = 0; ep < total_eps; ep++) {
+ 			if (ud_epcmd(ep, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
+ 				printf("KEBAB USB: step 1 resource ep%u failed\n", ep);
++				ud_bus_error_report("resource");
++				ud_smmu_report();
+ 				return;
+ 			}
+ 		}

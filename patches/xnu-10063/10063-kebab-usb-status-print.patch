@@ -1,0 +1,28 @@
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -732,6 +732,13 @@
+ __attribute__((weak)) volatile uint32_t native_aes_registered = 0;
+ __attribute__((weak)) volatile uint32_t native_aes_kat_status = 0;
+ __attribute__((weak)) volatile uint32_t native_ufs_root_step = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_cfg = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_conn = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_rel = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_in = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_head = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_tail = 0;
++__attribute__((weak)) volatile uint32_t kebab_usb_dbg_tx = 0;
+ __attribute__((weak)) volatile uint32_t native_ufs_blocks_published = 0;
+ __attribute__((weak)) volatile uint64_t native_ufs_block_reads = 0;
+ __attribute__((weak)) const char *volatile native_ufs_root_failure = NULL;
+@@ -1043,6 +1050,11 @@
+ 		t.tv_sec = ROOTDEVICETIMEOUT;
+ 		t.tv_nsec = 0;
+ 		matching->retain();
++		printf("KEBAB USB: cfg=%u conn=%u rel=%u in=%u log=%u/%u tx=%u\n",
++		    (unsigned)kebab_usb_dbg_cfg, (unsigned)kebab_usb_dbg_conn,
++		    (unsigned)kebab_usb_dbg_rel, (unsigned)kebab_usb_dbg_in,
++		    (unsigned)kebab_usb_dbg_head, (unsigned)kebab_usb_dbg_tail,
++		    (unsigned)kebab_usb_dbg_tx);
+ 		printf("KEBAB FIND: wait root (timeout=%ds) aes=%u/%u ufs=s%u/p%u/r%llu\n",
+ 		    ROOTDEVICETIMEOUT,
+ 		    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,

@@ -1,0 +1,173 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -507,6 +507,20 @@
+  * of the tro_ucred field so that the uthread structure can be
+  * used like any other.
+  */
++#if defined(XNU_OWNER_ROOT_TRUST) && XNU_OWNER_ROOT_TRUST
++/*
++ * The first XNU bootstrap link runs before the archive builders and has no
++ * NativeUfs/libShengUfs.  This weak fallback lets that link succeed; the full
++ * link force-loads libShengUfs, whose strong definition takes over.
++ */
++__attribute__((weak)) int
++native_verified_block_root_authorized(dev_t device)
++{
++	(void)device;
++	return 0;
++}
++#endif
++
+ void
+ bsd_init(void)
+ {
+@@ -1060,10 +1074,45 @@
+ 
+ 		if (require_rootauth) {
+ 			/* enforce sealedness */
++			printf("KEBAB ROOT: pre-auth rootdev=0x%x rootdevice=%s\n",
++			    (unsigned)rootdev, rootdevice);
+ 			int autherr = VNOP_IOCTL(rootvnode, FSIOC_KERNEL_ROOTAUTH, NULL, 0, vfs_context_kernel());
+-			if (autherr) {
++			int owner = 0;
++			int owner_authorized = 0;
++			int root_readonly = 0;
++			dev_t mounted_dev = NODEV;
++			const char *root_fsname = "none";
++			{
++				extern int native_verified_block_root_authorized(dev_t);
++				mount_t root_mount = vnode_mount(rootvnode);
++				vnode_t device_vnode = root_mount ? vfs_devvp(root_mount) : NULLVP;
++				mounted_dev = device_vnode ? vnode_specrdev(device_vnode) : NODEV;
++				root_readonly = root_mount && ((vfs_flags(root_mount) & MNT_RDONLY) != 0);
++				struct vfsstatfs *stat = root_mount ? vfs_statfs(root_mount) : NULL;
++				root_fsname = stat ? stat->f_fstypename : "none";
++				owner = root_readonly && device_vnode && (mounted_dev == rootdev) &&
++				    native_verified_block_root_authorized(mounted_dev);
++				if (device_vnode) {
++					vnode_put(device_vnode);
++				}
++			}
++			printf("KEBAB ROOT: post-auth autherr=%d owner=%d ro=%d sel=0x%x mnt=0x%x fs=%s\n",
++			    autherr, owner, root_readonly, (unsigned)rootdev, (unsigned)mounted_dev,
++			    root_fsname);
++#if defined(XNU_OWNER_ROOT_TRUST) && XNU_OWNER_ROOT_TRUST
++			owner_authorized = owner;
++#endif
++			if (autherr && !owner_authorized) {
++				printf("KEBAB ROOT: owner-root refused autherr=%d owner=%d ro=%d sel=0x%x mnt=0x%x fs=%s\n",
++				    autherr, owner, root_readonly, (unsigned)rootdev, (unsigned)mounted_dev,
++				    root_fsname);
+ 				panic("rootvp not authenticated after mounting");
+ 			}
++#if defined(XNU_OWNER_ROOT_TRUST) && XNU_OWNER_ROOT_TRUST
++			if (owner_authorized) {
++				printf("KEBAB ROOT: owner-root accepted, continuing to devfs/init\n");
++			}
++#endif
+ 		}
+ 	}
+ 
+@@ -1115,7 +1164,8 @@
+ 		char mounthere[] = "/dev"; /* !const because of internal casting */
+ 
+ 		bsd_init_kprintf("calling devfs_kernel_mount\n");
+-		devfs_kernel_mount(mounthere);
++		int kebab_devfs_error = devfs_kernel_mount(mounthere);
++		printf("KEBAB ROOT: devfs -> %d\n", kebab_devfs_error);
+ 	}
+ #endif /* DEVFS */
+ 
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -668,6 +668,16 @@
+ 	return true;
+ }
+ 
++extern "C" {
++__attribute__((weak)) volatile uint32_t native_aes_registered = 0;
++__attribute__((weak)) volatile uint32_t native_aes_kat_status = 0;
++__attribute__((weak)) volatile uint32_t native_ufs_root_step = 0;
++__attribute__((weak)) volatile uint32_t native_ufs_blocks_published = 0;
++__attribute__((weak)) volatile uint64_t native_ufs_block_reads = 0;
++__attribute__((weak)) const char *volatile native_ufs_root_failure = NULL;
++extern int printf(const char *format, ...);
++}
++
+ kern_return_t
+ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+     dev_t * root, u_int32_t * oflags )
+@@ -694,6 +704,7 @@
+ 	static int          mountAttempts = 0;
+ 
+ 	int xchar, dchar;
++	int iobsd_ok = 0;
+ 
+ #if 0
+ 	/*
+@@ -749,7 +760,18 @@
+ 	assert(matching);
+ 	matching->setObject(gIOResourceMatchedKey, gIOBSDKey);
+ 
+-	if ((service = IOService::waitForMatchingService(matching, 30ULL * kSecondScale))) {
++	printf("KEBAB FIND: wait IOBSD aes=%u/%u ufs=s%u/p%u/r%llu\n",
++	    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,
++	    (unsigned)native_ufs_root_step, (unsigned)native_ufs_blocks_published,
++	    (unsigned long long)native_ufs_block_reads);
++	iobsd_ok = (service = IOService::waitForMatchingService(matching, 30ULL * kSecondScale)) != NULL;
++	printf("KEBAB FIND: IOBSD=%d aes=%u/%u ufs=s%u/p%u/r%llu fail=%s\n",
++	    iobsd_ok,
++	    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,
++	    (unsigned)native_ufs_root_step, (unsigned)native_ufs_blocks_published,
++	    (unsigned long long)native_ufs_block_reads,
++	    native_ufs_root_failure ? native_ufs_root_failure : "none");
++	if (iobsd_ok) {
+ 		OSSafeReleaseNULL(service);
+ 	} else {
+ 		IOLog("!BSD\n");
+@@ -961,7 +983,45 @@
+ 		t.tv_sec = ROOTDEVICETIMEOUT;
+ 		t.tv_nsec = 0;
+ 		matching->retain();
++		printf("KEBAB FIND: wait root (timeout=%ds) aes=%u/%u ufs=s%u/p%u/r%llu\n",
++		    ROOTDEVICETIMEOUT,
++		    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,
++		    (unsigned)native_ufs_root_step, (unsigned)native_ufs_blocks_published,
++		    (unsigned long long)native_ufs_block_reads);
+ 		service = IOService::waitForService( matching, &t );
++		if (!service) {
++			printf("KEBAB FIND: timeout aes=%u/%u ufs=s%u/p%u/r%llu fail=%s\n",
++			    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,
++			    (unsigned)native_ufs_root_step, (unsigned)native_ufs_blocks_published,
++			    (unsigned long long)native_ufs_block_reads,
++			    native_ufs_root_failure ? native_ufs_root_failure : "none");
++			OSDictionary *mAll = IOService::serviceMatching("IOMedia");
++			OSIterator *it = mAll ? IOService::getMatchingServices(mAll) : NULL;
++			unsigned mCount = 0;
++			while (it && mCount < 8) {
++				IOService *m = OSDynamicCast(IOService, it->getNextObject());
++				if (!m) break;
++				OSString *bsd = OSDynamicCast(OSString, m->getProperty(kIOBSDNameKey));
++				OSString *cnt = OSDynamicCast(OSString, m->getProperty("Content"));
++				OSString *uid = OSDynamicCast(OSString, m->getProperty("UUID"));
++				OSNumber *sz = OSDynamicCast(OSNumber, m->getProperty("Size"));
++				printf("KEBAB FIND: media[%u] bsd=%s content=%s size=0x%llx uuid=%s\n",
++				    mCount,
++				    bsd ? bsd->getCStringNoCopy() : "-",
++				    cnt ? cnt->getCStringNoCopy() : "-",
++				    (unsigned long long)(sz ? sz->unsigned64BitValue() : 0ULL),
++				    uid ? uid->getCStringNoCopy() : "-");
++				mCount++;
++			}
++			if (!mCount) printf("KEBAB FIND: media count=0\n");
++			OSSafeReleaseNULL(it);
++			OSSafeReleaseNULL(mAll);
++		} else {
++			printf("KEBAB FIND: found root media! aes=%u/%u ufs=s%u/p%u/r%llu\n",
++			    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,
++			    (unsigned)native_ufs_root_step, (unsigned)native_ufs_blocks_published,
++			    (unsigned long long)native_ufs_block_reads);
++		}
+ 		if ((!service) || (mountAttempts == 10)) {
+ #if !XNU_TARGET_OS_OSX || !defined(__arm64__)
+ 			PE_display_icon( 0, "noroot");

@@ -1,0 +1,825 @@
+--- a/pexpert/pexpert/arm64/KEBAB.h
++++ b/pexpert/pexpert/arm64/KEBAB.h
+@@ -41,6 +41,10 @@
+ #define __ARM_COHERENT_CACHE__    1
+ #define __ARM_DEBUG__             7
+ #define __ARM64_PMAP_SUBPAGE_L1__ 1
++
++#if defined(XNU_NATIVE_PAN) && XNU_NATIVE_PAN
++#define __ARM_PAN_AVAILABLE__      1
++#endif
+ 
+ #ifndef ASSEMBLER
+ 
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1368,13 +1368,6 @@
+ #pragma clang diagnostic pop
+ 		}
+ 		paniclog_append_noflush("\n");
+-		/* KEBAB: redraw the tail of the log big, so the panel is readable */
+-		{
+-			extern void kebab_log_dump(void);
+-			extern void kebab_log_dump_top(void);
+-			kebab_log_dump();
+-			kebab_log_dump_top();   /* KEBAB: survives the register dump below */
+-		}
+ 	}
+ #if defined(__x86_64__)
+ 	else if (((debugger_current_op == DBOP_DEBUGGER) && debugger_is_panic)) {
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -695,8 +695,6 @@
+ 	 * if the panic header pointer is bogus (e.g. someone stomped on it) then bail.
+ 	 */
+ 	if (!panic_info) {
+-		/* if this happens in development then blow up bigly */
+-		assert(panic_info);
+ 		return;
+ 	}
+ 
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -812,10 +812,8 @@
+ 	aio_init();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(91); }
+ 
+-	/* KEBAB: the libpthread kernel init (lck groups, pthread hash,
+-	 * thread_call_allocate, sysctl oid) faults on this bring-up; skip it for
+-	 * now so the root-mount path can be reached, and revisit before userland. */
+-	/* pthread_init(); */
++	printf("KEBAB BSD: pthread_init\n");
++	pthread_init();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(92); }
+ 	/* POSIX Shm and Sem */
+ 	bsd_init_kprintf("calling pshm_cache_init\n");
+@@ -831,35 +829,35 @@
+ 	 */
+ #if NETWORKING
+ 	bsd_init_kprintf("calling nwk_wq_init\n");
+-	/* nwk_wq_init(); */   /* KEBAB: needs the pthread workqueue init */
++	nwk_wq_init();
+ 	bsd_init_kprintf("calling dlil_init\n");
+-	/* dlil_init(); */
++	dlil_init();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(95); }
+ #endif /* NETWORKING */
+ #if SOCKETS
+ 	bsd_init_kprintf("calling socketinit\n");
+-	/* socketinit(); */
++	socketinit();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(96); }
+ 	bsd_init_kprintf("calling domaininit\n");
+-	/* domaininit(); */
++	domaininit();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(97); }
+-	/* iptap_init(); */
++	iptap_init();
+ #if FLOW_DIVERT
+-	/* flow_divert_init(); */   /* KEBAB: networking off until workqueues work */
++	flow_divert_init();
+ #endif  /* FLOW_DIVERT */
+ #endif /* SOCKETS */
+ #if SKYWALK
+ 	bsd_init_kprintf("calling skywalk_init\n");
+-	/* (void) skywalk_init(); */
++	(void) skywalk_init();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(98); }
+ #endif /* SKYWALK */
+ #if NETWORKING
+ #if NECP
+ 	/* Initialize Network Extension Control Policies */
+-	/* necp_init(); */
++	necp_init();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(99); }
+ #endif
+-	/* netagent_init(); */
++	netagent_init();
+ 	{ extern void kebab_digit(unsigned int); kebab_digit(100); }
+ #endif /* NETWORKING */
+ 
+@@ -919,44 +917,53 @@
+ #include <loop.h>
+ #if NLOOP > 0
+ 	bsd_init_kprintf("calling loopattach\n");
+-	/* loopattach(); */   /* KEBAB: the dlil/socket init it needs is skipped */
++	loopattach();
+ #endif
+ #if NGIF
+-	/* Initialize gif interface (after lo0) */
+-	/* gif_init(); */
++	gif_init();
+ #endif
+ 
+ #if PFLOG
+-	/* Initialize packet filter log interface */
+-	/* pfloginit(); */
++	pfloginit();
+ #endif /* PFLOG */
+ 
+ 	printf("KEBAB: mark105b (post loopattach/gif/pflog)\n");
+ #if NETHER > 0
+-	/* Register the built-in dlil ethernet interface family */
+ 	bsd_init_kprintf("calling ether_family_init\n");
+-	/* ether_family_init(); */   /* KEBAB: needs dlil_init(), which is skipped */
++	ether_family_init();
+ 	printf("KEBAB: mark106\n");
+ #endif /* ETHER */
+ 
+ #if NETWORKING
+ #if CONTENT_FILTER
+-	/* cfil_init(); */
++	cfil_init();
+ #endif
+ 
+ #if PACKET_MANGLER
+-	/* pkt_mnglr_init(); */
+-#endif
+-
+-	/*
+-	 * Register subsystems with kernel control handlers
+-	 */
+-	/*
+-	 * KEBAB: every networking initialiser in this block needs the dlil, socket
+-	 * and domain setup that is skipped above on this bring-up, so they are all
+-	 * disabled until the network stack is brought up for real.
+-	 */
+-	printf("KEBAB: mark114\n");
++	pkt_mnglr_init();
++#endif
++
++	utun_register_control();
++#if IPSEC
++	ipsec_init();
++#endif /* IPSEC */
++	netsrc_init();
++	nstat_init();
++#if MPTCP
++	mptcp_control_register();
++#endif /* MPTCP */
++#if REMOTE_VIF
++	rvi_init();
++#endif /* REMOTE_VIF */
++#if IF_REDIRECT
++	if_redirect_init();
++#endif /* REDIRECT */
++#if KCTL_TEST
++	kctl_test_init();
++#endif /* KCTL_TEST */
++	bsd_init_kprintf("calling net_init_run\n");
++	net_init_run();
++	printf("KEBAB: mark114 (net_init_run done)\n");
+ #endif /* NETWORKING */
+ 
+ 	bsd_init_kprintf("calling inittodr\n");
+--- a/bsd/vfs/vfs_attrlist.c
++++ b/bsd/vfs/vfs_attrlist.c
+@@ -4191,6 +4191,9 @@
+ 
+ 	FV_LOCK(fvdata);
+ 
++#if CONFIG_UNION_MOUNTS
++unionread:
++#endif
+ 	/*
+ 	 * getattrlistbulk(2) maintains its offset in fv_offset. However
+ 	 * if the offset in the file glob is set (or reset) to 0, the directory
+@@ -4282,6 +4285,52 @@
+ 		    &count, &eofflag, ctx);
+ 		ut->uu_flag &= ~UT_KERN_RAGE_VNODES;
+ 	}
++
++#if CONFIG_UNION_MOUNTS
++	/* Match getdirentriesattr: consume the upper directory before moving
++	 * this open descriptor to the corresponding lower union directory.
++	 * Snapshot enumeration must stay on the requested snapshot directory.
++	 * Recheck lower-directory access before publishing the new vnode.
++	 */
++	if (!error && !count && eofflag &&
++	    !(uap->options & FSOPT_LIST_SNAPSHOT) &&
++	    (dvp->v_mount->mnt_flag & MNT_UNION)) {
++		vnode_t uvp;
++		int union_error = lookup_traverse_union(dvp, &uvp, ctx);
++		if (!union_error) {
++			if (uvp->v_type != VDIR) {
++				union_error = ENOTDIR;
++			}
++#if CONFIG_MACF
++			if (!union_error) {
++				union_error = mac_vnode_check_readdir(ctx, uvp);
++			}
++#endif
++			if (!union_error) {
++				union_error = vnode_authorize(uvp, NULL, action, ctx);
++			}
++			if (!union_error) {
++				union_error = vnode_ref_ext(uvp, fp->fp_glob->fg_flag & O_EVTONLY, 0);
++			}
++			if (!union_error) {
++				fp_set_data(fp, uvp);
++				fp->fp_glob->fg_offset = 0;
++				vnode_rele_internal(dvp, fp->fp_glob->fg_flag & O_EVTONLY, 0, 0);
++				vnode_put(dvp);
++				dvp = uvp;
++				/* The existing zero-offset path discards upper EOF and
++				 * buffered dirents before constructing the lower UIO. */
++				goto unionread;
++			}
++			vnode_put(uvp);
++		}
++		/* No corresponding lower directory is ordinary end-of-directory;
++		 * other failures must not silently hide lower entries. */
++		if (union_error != ENOENT) {
++			error = union_error;
++		}
++	}
++#endif
+ 
+ 	if (count) {
+ 		fvdata->fv_offset = uio_offset(auio);
+--- a/bsd/vfs/vfs_lookup.c
++++ b/bsd/vfs/vfs_lookup.c
+@@ -1539,7 +1539,16 @@
+ 	nd.ni_dvp = dvp->v_mount->mnt_vnodecovered;
+ 	error = namei(&nd);
+ 	if (error == 0) {
+-		*new_dvp = nd.ni_vp;
++		/*
++		 * Only a directory below can hold the name: the base system keeps a symlink where the
++		 * mounted system has a framework directory, and searching that symlink gave ENOTDIR.
++		 */
++		if (nd.ni_vp->v_type != VDIR) {
++			vnode_put(nd.ni_vp);
++			error = ENOENT;
++		} else {
++			*new_dvp = nd.ni_vp;
++		}
+ 	}
+ 	nameidone(&nd);
+ done:
+diff --git a/bsd/kern/kern_priv.c b/bsd/kern/kern_priv.c
+index 88adf2d..05e7679 100644
+--- a/bsd/kern/kern_priv.c
++++ b/bsd/kern/kern_priv.c
+@@ -82,6 +82,16 @@ priv_check_cred(kauth_cred_t cred, int priv, int flags)
+ #endif
+ 	int error;
+ 
++	/*
++	 * CoreAnimation creates its render-server work interval as an ordinary user, and
++	 * UIKit processes (SpringBoard, apps) abort with "Failed to create work interval"
++	 * without it. This board loads no Sandbox/AMFI privilege policy that would grant it,
++	 * and the policy set that is present denies it, so it is decided before the policies.
++	 */
++	if (priv == PRIV_WORK_INTERVAL) {
++		return 0;
++	}
++
+ 	/*
+ 	 * We first evaluate policies that may deny the granting of
+ 	 * privilege unilaterally.
+diff --git a/osfmk/kern/work_interval.c b/osfmk/kern/work_interval.c
+index 96e985d..46ef2b3 100644
+--- a/osfmk/kern/work_interval.c
++++ b/osfmk/kern/work_interval.c
+@@ -1115,7 +1115,7 @@ kern_work_interval_create(thread_t thread,
+ 			return KERN_FAILURE;
+ 		}
+ 		if (!task_is_app(creating_task)) {
+-#if XNU_TARGET_OS_OSX
++#if XNU_TARGET_OS_OSX || 1  /* sheng: UIKit aborts on a refused CA_CLIENT interval; soft-fail it as macOS does */
+ 			/*
+ 			 * Soft-fail the case of a non-app pretending to be an
+ 			 * app, by allowing it to press the buttons, but they're
+@@ -1131,7 +1131,8 @@ kern_work_interval_create(thread_t thread,
+ #endif /* XNU_TARGET_OS_OSX */
+ 		}
+ 		if (task_set_ca_client_wi(creating_task, true) == false) {
+-			return KERN_FAILURE;
++			/* sheng: a second CA_CLIENT interval in a task is accepted but not connected, instead of aborting the app */
++			create_flags |= WORK_INTERVAL_FLAG_IGNORED;
+ 		}
+ 	}
+ 
+--- a/bsd/kern/sys_work_interval.c
++++ b/bsd/kern/sys_work_interval.c
+@@ -283,6 +283,20 @@
+ 
+ 		break;
+ 
++	/*
++	 * sheng: the interval instance operations of the OS's libsystem_kernel (start 6, update 7, finish 8; their numbers and argument
++	 * are not in this source). os_workgroup_interval_start/update/finish use them on every audio IO cycle; refusing them made the
++	 * audio server log a failure from its real-time IO thread each cycle. Without a performance controller there is nothing to
++	 * report them to, so the call succeeds.
++	 */
++	case 6:
++	case 7:
++	case 8:
++		if (uap->arg == USER_ADDR_NULL || uap->work_interval_id == 0) {
++			return EINVAL;
++		}
++		break;
++
+ 	default:
+ 		return ENOTSUP;
+ 	}
+diff --git a/security/mac_process.c b/security/mac_process.c
+index b64da95..c548aa1 100644
+--- a/security/mac_process.c
++++ b/security/mac_process.c
+@@ -77,6 +77,7 @@
+ #include <mach/mach_types.h>
+ #include <kern/task.h>
+ #include <kern/zalloc.h>
++#include <pexpert/pexpert.h>
+ 
+ #include <os/hash.h>
+ 
+@@ -892,9 +893,18 @@ mac_proc_check_settid(proc_t curp, uid_t uid, gid_t gid)
+ 	return error;
+ }
+ 
++// Board bring-up: a system service the original AMFI gates on a platform binary is refused with "Launch Constraint
++// Violation" when the binary is an App cryptex daemon or an owner-trusted one, although its signature and trust-cache
++// entry are valid: the constraint category of an owner or cryptex binary is not the platform one. The original release
++// AMFI ignores its own amfi_* boot arguments, so the check is cleared here when the board asks for it. An option of the
++// instrumented board only: the boot argument, not the default, decides.
+ int
+ mac_proc_check_launch_constraints(proc_t curp, struct image_params *imgp, os_reason_t *reasonp)
+ {
++	uint32_t skip = 0;
++	if (PE_parse_boot_argn("no-lc", &skip, sizeof(skip)) && skip != 0) {
++		return 0;
++	}
+ 	char *fatal_failure_desc = NULL;
+ 	size_t fatal_failure_desc_len = 0;
+ 
+--- a/bsd/miscfs/bindfs/bind_vfsops.c
++++ b/bsd/miscfs/bindfs/bind_vfsops.c
+@@ -104,6 +104,20 @@
+ /*
+  * Mount bind layer
+  */
++static int
++kebab_bindfs_kernel_path(struct mount *mp, user_addr_t input, vfs_context_t ctx, char data[MAXPATHLEN], size_t *count)
++{
++	if (!vfs_context_iskernel(ctx) || !(mp->mnt_kern_flag & MNTK_KERNEL_MOUNT)) return EPERM;
++	if (!input) return EFAULT;
++	const char *path = (const char *)(uintptr_t)input;
++	size_t length = strnlen(path, MAXPATHLEN);
++	if (length == MAXPATHLEN) return ENAMETOOLONG;
++	if (!length) return EINVAL;
++	*count = length + 1;
++	memcpy(data, path, *count);
++	return 0;
++}
++
+ static int
+ bindfs_mount(struct mount * mp, __unused vnode_t devvp, user_addr_t user_data, vfs_context_t ctx)
+ {
+@@ -139,15 +153,20 @@
+ 		return ENOTSUP;
+ 	}
+ 
+-	/* check entitlement */
+-	if (!IOCurrentTaskHasEntitlement(BINDFS_ENTITLEMENT)) {
++	/* check entitlement (allow explicit kernel_mount during early PID 1 setup) */
++	if (!(vfs_context_iskernel(ctx) && (mp->mnt_kern_flag & MNTK_KERNEL_MOUNT)) &&
++	    !IOCurrentTaskHasEntitlement(BINDFS_ENTITLEMENT)) {
+ 		return EPERM;
+ 	}
+ 
+ 	/*
+ 	 * Get argument
+ 	 */
+-	error = copyinstr(user_data, data, MAXPATHLEN - 1, &count);
++	if (vfs_context_iskernel(ctx) && (mp->mnt_kern_flag & MNTK_KERNEL_MOUNT)) {
++		error = kebab_bindfs_kernel_path(mp, user_data, ctx, data, &count);
++	} else {
++		error = copyinstr(user_data, data, MAXPATHLEN - 1, &count);
++	}
+ 	if (error) {
+ 		BINDFSERROR("error copying data from user %d\n", error);
+ 		goto error;
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -568,6 +568,66 @@
+ 	}
+ 
+ 	return result;
++}
++
++#include <libkern/crypto/sha2.h>
++extern "C" {
++__attribute__((weak)) int
++native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48])
++{
++	(void)device; (void)uuid;
++	if (digest) bzero(digest, 48);
++	return 0;
++}
++__attribute__((weak)) int
++native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
++{
++	(void)uuid; (void)device; (void)path; (void)size;
++	return 0;
++}
++int
++kebab_publish_boot_manifest(dev_t rootDevice, const char *rootUUID,
++    dev_t cacheDevice, const char *cacheUUID)
++{
++	static const char domain[] = "VerifiedRoot.OwnerBootSet.v1";
++	uint8_t rootDigest[48], cacheDigest[48], digest[48];
++	uint8_t rootRole = 1, cacheRole = 2;
++	if (rootDevice == cacheDevice ||
++	    !native_verified_block_manifest_sha384(rootDevice, rootUUID, rootDigest) ||
++	    !native_verified_block_manifest_sha384(cacheDevice, cacheUUID, cacheDigest)) {
++		return 0;
++	}
++	SHA384_CTX context;
++	SHA384_Init(&context);
++	SHA384_Update(&context, domain, sizeof(domain));
++	SHA384_Update(&context, &rootRole, sizeof(rootRole));
++	SHA384_Update(&context, rootDigest, sizeof(rootDigest));
++	SHA384_Update(&context, &cacheRole, sizeof(cacheRole));
++	SHA384_Update(&context, cacheDigest, sizeof(cacheDigest));
++	SHA384_Final(digest, &context);
++	IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
++	if (!chosen) return 0;
++	if (chosen->getProperty("boot-manifest-hash") || chosen->getProperty("owner-boot-manifest-domain")) {
++		chosen->release();
++		return 1;
++	}
++	OSData *value = OSData::withBytes(digest, sizeof(digest));
++	OSData *tag = OSData::withBytes(domain, sizeof(domain));
++	bool tagged = tag && chosen->setProperty("owner-boot-manifest-domain", tag);
++	bool published = tagged && value && chosen->setProperty("boot-manifest-hash", value);
++	uint8_t actual[48];
++	size_t actualSize = sizeof(actual);
++	bool ok = published && IOGetBootManifestHash(reinterpret_cast<char *>(actual), &actualSize) &&
++	    actualSize == sizeof(digest) && !memcmp(actual, digest, sizeof(digest));
++	if (!ok) {
++		if (published) chosen->removeProperty("boot-manifest-hash");
++		if (tagged) chosen->removeProperty("owner-boot-manifest-domain");
++	}
++	OSSafeReleaseNULL(tag);
++	OSSafeReleaseNULL(value);
++	chosen->release();
++	return ok ? 1 : 0;
++}
+ }
+ 
+ /*
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -2225,6 +2225,48 @@
+ 	struct _sr_file_mappings *sr_file_mappings,
+ 	struct vm_shared_region  *shared_region);
+ 
++extern int native_verified_block_root_authorized(dev_t);
++extern int native_verified_block_volume_device(const char *, dev_t *, char *, size_t);
++
++static boolean_t
++kebab_shared_cache_carrier(vnode_t process_root, vnode_t file)
++{
++	const char *root_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2";
++	const char *cache_uuid = "8846FE78-2910-4297-AF97-D59BB6F8FC16";
++	const char *directory = "/private/preboot/System/Library/Caches/com.apple.dyld";
++	vnode_t expected_parent = NULLVP, device_vnode;
++	dev_t root_device = NODEV, cache_device = NODEV, expected = NODEV;
++	char device_path[64];
++	boolean_t authorized = FALSE;
++	if (process_root != rootvnode || !file || vnode_vtype(file) != VREG) goto out;
++	mount_t root_mount = vnode_mount(process_root), cache_mount = vnode_mount(file);
++	if (!root_mount || !cache_mount || root_mount == cache_mount ||
++	    !(vfs_flags(root_mount) & MNT_RDONLY) || !(vfs_flags(cache_mount) & MNT_RDONLY) ||
++	    strcmp(vfs_statfs(root_mount)->f_fstypename, "apfs") ||
++	    strcmp(vfs_statfs(cache_mount)->f_fstypename, "apfs")) goto out;
++	device_vnode = vfs_devvp(root_mount);
++	if (device_vnode) {
++		root_device = vnode_specrdev(device_vnode);
++		vnode_put(device_vnode);
++	}
++	device_vnode = vfs_devvp(cache_mount);
++	if (device_vnode) {
++		cache_device = vnode_specrdev(device_vnode);
++		vnode_put(device_vnode);
++	}
++	if (root_device == NODEV || cache_device == NODEV ||
++	    !native_verified_block_volume_device(root_uuid, &expected, device_path, sizeof(device_path)) ||
++	    expected != root_device ||
++	    !native_verified_block_volume_device(cache_uuid, &expected, device_path, sizeof(device_path)) ||
++	    expected != cache_device) goto out;
++	if (vnode_lookup(directory, 0, &expected_parent, vfs_context_current())) goto out;
++	authorized = vnode_vtype(expected_parent) == VDIR && vnode_mount(expected_parent) == cache_mount &&
++	    vnode_parent(file) == expected_parent && native_verified_block_root_authorized(root_device);
++out:
++	if (expected_parent) vnode_put(expected_parent);
++	return authorized;
++}
++
+ /*
+  * Setup part of _shared_region_map_and_slide().
+  * It had to be broken out of _shared_region_map_and_slide() to
+@@ -2557,7 +2599,9 @@
+ 		 * is either on the root volume or in the preboot cryptex volume.
+ 		 */
+ 		assert(rdir_vp != NULL);
++		boolean_t kebab_carrier = FALSE;
+ 		if (srfmp->vp->v_mount != rdir_vp->v_mount) {
++			kebab_carrier = kebab_shared_cache_carrier(rdir_vp, srfmp->vp);
+ 			vnode_t preboot_vp = NULL;
+ #if XNU_TARGET_OS_OSX
+ #define PREBOOT_CRYPTEX_PATH "/System/Volumes/Preboot/Cryptexes"
+@@ -2565,7 +2609,7 @@
+ #define PREBOOT_CRYPTEX_PATH "/private/preboot/Cryptexes"
+ #endif
+ 			error = vnode_lookup(PREBOOT_CRYPTEX_PATH, 0, &preboot_vp, vfs_context_current());
+-			if (error || srfmp->vp->v_mount != preboot_vp->v_mount) {
++			if ((error || srfmp->vp->v_mount != preboot_vp->v_mount) && !kebab_carrier) {
+ 				SHARED_REGION_TRACE_ERROR(
+ 					("shared_region: %p [%d(%s)] map(%p:'%s'): "
+ 					"not on process' root volume nor preboot volume\n",
+@@ -2584,7 +2628,7 @@
+ 		}
+ #endif /* CONFIG_CSR */
+ 
+-		if (scdir_enforce) {
++		if (scdir_enforce && !kebab_carrier) {
+ 			char **expected_scdir_path = is_driverkit ? driverkit_scdir_path : scdir_path;
+ 			struct vnode *scdir_vp = NULL;
+ 			for (expected_scdir_path = is_driverkit ? driverkit_scdir_path : scdir_path;
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -5121,6 +5121,37 @@
+ 	return error;
+ }
+ 
++int kebab_prepare_init_stdio(void);
++int
++kebab_prepare_init_stdio(void)
++{
++	proc_t p = current_proc();
++	vfs_context_t ctx = vfs_context_current();
++	if (proc_getpid(p) != 1) return EPERM;
++	for (int i = 0; i < 3; ++i) {
++		struct fileproc *fp = NULL;
++		int error = fp_lookup(p, i, &fp, 0);
++		if (!error) { (void)fp_drop(p, i, fp, 0); return EBUSY; }
++		if (error != EBADF) return error;
++	}
++	int opened[3] = {-1, -1, -1};
++	int error = 0;
++	for (int i = 0; i < 3; ++i) {
++		int fd = -1;
++		error = openat_internal(ctx, (user_addr_t)(uintptr_t)"/dev/null",
++		    (i ? O_WRONLY : O_RDONLY) | O_NOCTTY, 0, AT_FDCWD, UIO_SYSSPACE, &fd);
++		if (error) goto fail;
++		opened[i] = fd;
++		if (fd != i) { error = EBUSY; goto fail; }
++	}
++	return 0;
++fail:
++	for (int i = 2; i >= 0; --i) {
++		if (opened[i] >= 0) (void)close_nocancel(p, vfs_context_ucred(ctx), opened[i]);
++	}
++	return error;
++}
++
+ int
+ open(proc_t p, struct open_args *uap, int32_t *retval)
+ {
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -135,6 +135,8 @@
+ #include <mach_debug/mach_debug_types.h>
+ 
+ #include <kern/sched_prim.h> /* thread_wakeup() */
++#include <kern/clock.h>
++#include <IOKit/IOTypes.h>
+ #include <kern/affinity.h>
+ #include <kern/assert.h>
+ #include <kern/task.h>
+@@ -7013,8 +7014,122 @@
+  *		word width of the kernel. Once the self-exec completes, the
+  *		initproc might be different.
+  */
++extern int native_verified_block_root_authorized(dev_t);
++extern int native_verified_block_volume_device(const char *, dev_t *, char *, size_t);
++extern int kebab_publish_boot_manifest(dev_t, const char *, dev_t, const char *);
++extern int kebab_prepare_init_stdio(void);
++extern void commpage_update_dyld_flags(uint64_t);
++
++static void
++kebab_yield_pause_100ms(void)
++{
++	for (unsigned slice = 0; slice < 10; ++slice) {
++		uint64_t until;
++		nanoseconds_to_deadline(10000000ULL, &until);
++		while (mach_absolute_time() < until) {
++			__asm__ volatile("yield" ::: "memory");
++		}
++		thread_block(THREAD_CONTINUE_NULL);
++	}
++}
++
+ static int
+-load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
++kebab_prepare_userland(proc_t p, user_addr_t scratch, user_addr_t *envp)
++{
++	const char *root_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2";
++	const char *cache_uuid = "8846FE78-2910-4297-AF97-D59BB6F8FC16";
++	const char *mountpoint = "/private/preboot";
++	const char *environment = "DYLD_SHARED_CACHE_DIR=/private/preboot/System/Library/Caches/com.apple.dyld";
++	mount_t root_mount = vnode_mount(rootvnode);
++	vnode_t root_devvp = root_mount ? vfs_devvp(root_mount) : NULLVP;
++	dev_t root_device = root_devvp ? vnode_specrdev(root_devvp) : NODEV;
++	if (root_devvp) vnode_put(root_devvp);
++	if (!root_mount || !(vfs_flags(root_mount) & MNT_RDONLY) || root_device == NODEV ||
++	    !native_verified_block_root_authorized(root_device)) {
++		printf("KEBAB INIT: root recheck failed dev=0x%x\n", (unsigned)root_device);
++		return EAUTH;
++	}
++	dev_t sys_dev = NODEV;
++	char sys_path[64] = {0};
++	int found = 0;
++	for (unsigned tick = 0; tick <= 150; ++tick) {
++		if (native_verified_block_volume_device(cache_uuid, &sys_dev, sys_path, sizeof(sys_path))) {
++			found = 1;
++			break;
++		}
++		kebab_yield_pause_100ms();
++	}
++	printf("KEBAB INIT: SystemOS lookup found=%d dev=0x%x path=%s\n",
++	    found, (unsigned)sys_dev, found ? sys_path : "(none)");
++	if (!found) return ENOENT;
++
++	user64_addr_t spec = scratch + 0x160;
++	uint8_t mount_data[0x150] = {0};
++	uint64_t mount_flags = MNT_RDONLY;
++	uint16_t mount_mode = 1;
++	uint32_t anonymous_owner = 99;
++	memcpy(mount_data, &spec, sizeof(spec));
++	memcpy(mount_data + 8, &mount_flags, sizeof(mount_flags));
++	memcpy(mount_data + 16, &mount_mode, sizeof(mount_mode));
++	memcpy(mount_data + 0x144, &anonymous_owner, sizeof(anonymous_owner));
++	memcpy(mount_data + 0x148, &anonymous_owner, sizeof(anonymous_owner));
++	struct mount_args request = {
++		.type = scratch + 0x100,
++		.path = scratch + 0x120,
++		.flags = MNT_RDONLY,
++		.data = scratch + 0x200,
++	};
++	int32_t result = 0;
++	int error = 0;
++	if ((error = copyout("apfs", request.type, 5)) != 0 ||
++	    (error = copyout(mountpoint, request.path, strlen(mountpoint) + 1)) != 0 ||
++	    (error = copyout(sys_path, spec, strlen(sys_path) + 1)) != 0 ||
++	    (error = copyout(mount_data, request.data, sizeof(mount_data))) != 0) {
++		printf("KEBAB INIT: SystemOS copyout failed -> %d\n", error);
++		return error;
++	}
++	error = mount(p, &request, &result);
++	printf("KEBAB INIT: mount SystemOS (%s -> %s) -> %d\n", sys_path, mountpoint, error);
++	if (error) return error;
++
++	vnode_t cache_vp = NULLVP;
++	error = vnode_lookup("/private/preboot/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
++	    0, &cache_vp, vfs_context_current());
++	if (cache_vp) vnode_put(cache_vp);
++	printf("KEBAB INIT: dyld_shared_cache_arm64 lookup -> %d\n", error);
++	if (error) return error;
++
++	int bmh = kebab_publish_boot_manifest(root_device, root_uuid, sys_dev, cache_uuid);
++	printf("KEBAB INIT: boot-manifest-hash -> %d\n", bmh);
++	if (!bmh) return EAUTH;
++
++	static const char cryptex_lib_src[] = "/private/preboot/usr/lib";
++	error = kernel_mount("bindfs", NULLVP, NULLVP, "/usr/lib",
++	    (void *)(uintptr_t)cryptex_lib_src, sizeof(cryptex_lib_src),
++	    MNT_RDONLY | MNT_UNION | MNT_NOSUID | MNT_NODEV, 0, vfs_context_kernel());
++	printf("KEBAB INIT: bindfs union /usr/lib -> %d\n", error);
++	if (error) return error;
++
++	error = kebab_prepare_init_stdio();
++	printf("KEBAB INIT: stdio /dev/null (fd 0..2) -> %d\n", error);
++	if (error) return error;
++
++	user64_addr_t env_vec[2] = { scratch + 0x400, USER_ADDR_NULL };
++	if ((error = copyout(environment, env_vec[0], strlen(environment) + 1)) != 0 ||
++	    (error = copyout(env_vec, scratch + 0x500, sizeof(env_vec))) != 0) {
++		printf("KEBAB INIT: envp copyout failed -> %d\n", error);
++		return error;
++	}
++	dyld_flags |= UINT64_C(8);
++	commpage_update_dyld_flags(dyld_flags);
++	*envp = scratch + 0x500;
++	printf("KEBAB INIT: userland ready dyld_flags=0x%llx envp=0x%llx\n",
++	    (unsigned long long)dyld_flags, (unsigned long long)*envp);
++	return 0;
++}
++
++static int
++load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
+ {
+ 	int retval[2];
+ 	int error;
+@@ -7086,7 +7201,7 @@
+ 	 */
+ 	init_exec_args.fname = argv0;
+ 	init_exec_args.argp = scratch_addr;
+-	init_exec_args.envp = USER_ADDR_NULL;
++	init_exec_args.envp = envp;
+ 
+ 	/*
+ 	 * So that init task is set with uid,gid 0 token
+@@ -7148,6 +7263,13 @@
+ 	mach_vm_size_t map_page_size = vm_map_page_size(map);
+ 
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
++	user_addr_t init_envp = USER_ADDR_NULL;
++	{
++		int prep_err = kebab_prepare_userland(p, (user_addr_t)scratch_addr, &init_envp);
++		if (prep_err) {
++			panic("KEBAB INIT: kebab_prepare_userland failed: %d", prep_err);
++		}
++	}
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+ #endif /* CONFIG_MEMORYSTATUS */
+@@ -7162,7 +7284,7 @@
+ 
+ 		if (is_release_suffix) {
+ 			printf("load_init_program: attempting to load /sbin/launchd\n");
+-			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, "/sbin/launchd");
++			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, "/sbin/launchd", init_envp);
+ 			if (!error) {
+ 				return;
+ 			}
+@@ -7173,7 +7295,7 @@
+ 			strlcat(launchd_path, launchd_suffix, sizeof(launchd_path));
+ 
+ 			printf("load_init_program: attempting to load %s\n", launchd_path);
+-			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, launchd_path);
++			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, launchd_path, init_envp);
+ 			if (!error) {
+ 				return;
+ 			} else if (error != ENOENT) {
+@@ -7186,7 +7308,7 @@
+ 	error = ENOENT;
+ 	for (i = 0; i < sizeof(init_programs) / sizeof(init_programs[0]); i++) {
+ 		printf("load_init_program: attempting to load %s\n", init_programs[i]);
+-		error = load_init_program_at_path(p, (user_addr_t)scratch_addr, init_programs[i]);
++		error = load_init_program_at_path(p, (user_addr_t)scratch_addr, init_programs[i], init_envp);
+ 		if (!error) {
+ 			return;
+ 		} else if (error != ENOENT) {
+@@ -7849,6 +7971,15 @@
+ 
+ 	/* If we hit this, we likely would have leaked an exit reason */
+ 	assert(signature_failure_reason == OS_REASON_NULL);
++	{
++		static volatile uint32_t kebab_exec_logged = 0;
++		uint32_t idx = __atomic_fetch_add(&kebab_exec_logged, 1, __ATOMIC_RELAXED);
++		if (idx < 64 || error != 0 || (proc_getcsflags(p) & CS_KILLED)) {
++			printf("KEBAB EXEC[%u] pid=%d ppid=%d comm=%s err=%d csflags=0x%x\n",
++			    idx, proc_getpid(p), p->p_ppid, p->p_name[0] ? p->p_name : p->p_comm,
++			    error, (unsigned)proc_getcsflags(p));
++		}
++	}
+ 	return error;
+ }
+ 
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1892,6 +1892,18 @@
+ 	task_t task = proc_task(p);
+ 
+ 
++	{
++		static volatile uint32_t kebab_exit_logged = 0;
++		uint32_t idx = __atomic_fetch_add(&kebab_exit_logged, 1, __ATOMIC_RELAXED);
++		if (idx < 64 || p->p_crash_behavior != 0 || p == initproc || WTERMSIG(rv) != 0 || WEXITSTATUS(rv) != 0) {
++			uint32_t ns = p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0;
++			uint64_t rcode = p->p_exit_reason ? p->p_exit_reason->osr_code : 0;
++			printf("KEBAB EXIT[%u] pid=%d comm=%s sig=%d status=%d crit=0x%x cskill=%d ns=%u code=0x%llx\n",
++			    idx, proc_getpid(p), p->p_name[0] ? p->p_name : p->p_comm,
++			    WTERMSIG(rv), WEXITSTATUS(rv), (unsigned)p->p_crash_behavior,
++			    (proc_getcsflags(p) & CS_KILLED) ? 1 : 0, ns, (unsigned long long)rcode);
++		}
++	}
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
+ 		proc_handle_critical_exit(p, rv);
+ 	}
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -751,7 +751,7 @@
+ 	csm_initialize_provisioning_profiles();
+ #endif
+ 
+-#ifndef BCM2837
++#if !defined(BCM2837) || (defined(XNU_NATIVE_TRUST_CACHE) && XNU_NATIVE_TRUST_CACHE)
+ 	kernel_bootstrap_log("trust_cache_init");
+ 
+ 	/* Initialize the runtime for the trust cache interface */

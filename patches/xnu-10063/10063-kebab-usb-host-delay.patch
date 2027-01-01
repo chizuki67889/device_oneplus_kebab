@@ -1,0 +1,19 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -1670,6 +1670,16 @@
+ 	}
+ 	thread_deallocate(thread);
+ 	printf("KEBAB USB: event thread started, waiting for the host\n");
++	/* Yield to the USB event thread until the host configures the device, then
++	 * give user space time to open the CDC-ACM tty before boot continues. */
++	for (unsigned i = 0; i < 15000 && !ud.configured; i++) {
++		thread_yield_internal(1);
++	}
++	for (unsigned i = 0; i < 1000; i++) {
++		thread_yield_internal(1);
++	}
++	printf("KEBAB USB: host wait done configured=%d connected=%d\n",
++	    (int)ud.configured, (int)ud.connected);
+ }
+ 
+ 

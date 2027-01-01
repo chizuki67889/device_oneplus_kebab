@@ -1,0 +1,32 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -415,7 +415,7 @@
+ 	dwc_wr(DEPCMDPAR1(ep), p1);
+ 	dwc_wr(DEPCMDPAR2(ep), p2);
+ 	dwc_wr(DEPCMD(ep), cmd | DEPCMD_CMDACT);
+-	for (unsigned i = 0; i < 100000; i++) {
++	for (unsigned i = 0; i < 1000000; i++) {
+ 		uint32_t v = dwc_rd(DEPCMD(ep));
+ 		if (!(v & DEPCMD_CMDACT)) {
+ 			uint32_t status = (v >> 12) & 15;
+@@ -429,6 +429,20 @@
+ 		kebab_usb_delay(1);
+ 	}
+ 	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
++	/* Some DWC3/DWC31 revisions complete the command only on the write that
++	 * restores the PHY config. Check once more before declaring failure. */
++	for (unsigned i = 0; i < 1000; i++) {
++		uint32_t v = dwc_rd(DEPCMD(ep));
++		if (!(v & DEPCMD_CMDACT)) {
++			uint32_t status = (v >> 12) & 15;
++			if (status) {
++				printf("KEBAB USB: ep%u cmd %u failed status %u DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x\n",
++				    ep, cmd, status, v, phy);
++			}
++			return status ? -(int)(16 + status) : 0;
++		}
++		kebab_usb_delay(1);
++	}
+ 	/* Command outcome is unknown: retain DMA ownership until a core fence. */
+ 	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x ticks %llu\n",
+ 	    ep, cmd, dwc_rd(DEPCMD(ep)), phy,

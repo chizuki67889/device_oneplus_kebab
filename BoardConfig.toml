@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# OnePlus 8T (kebab) on YouNiXNU, targeting the legacy iPadOS 17.7.11 / XNU 10063 port.
+
+schema_version = 1
+
+[board]
+boot_chain = "edk2-uefi"
+image_format = "android-bootimg-v2"
+defconfig = "kebab_defconfig"
+config_fragments = []
+boot_args = [
+    "-v",
+    "keepsyms=1",
+    "kt_fixed_zones=120",
+    "kebabfwlog=1",
+    "kebabfwlogfull=1",
+    "kebabusb=1",
+    "kebabfastboot=1",
+    "kebabgcc=1",
+    "kebabsmmu=1",
+    "kebabclkreq=0",
+    "smp=1",
+    "smp-gic=1",
+    "armcpu-self-ipi=1",
+    "armcpu-spi-ipi=0",
+    "armcpu-edge=1",
+    "armcpu-diagnostics=1",
+    "pmgr=2",
+    "native-ufs-root=1",
+    "native-ufs-stream=0xe0",
+    "native-ufs-diagnostics=1",
+    "no-lc=1",
+    "smgop=1",
+    "sm8250-synth-swipe=1",
+    "sheng-touch-hid=1",
+    "offline-key-events=1",
+    "offline-legacy-gop=1",
+    "offline-legacy-register=1",
+    "offline-legacy-pm=1",
+    "offline-legacy-validate=1",
+    "offline-legacy-transfer=1",
+    "offline-legacy-retire=1",
+    "offline-legacy-cpu-present=1",
+    "offline-legacy-phase=4",
+    "sheng-vsync=60",
+]
+
+[board.partition_layout]
+payload_volume = "KEBABESP"
+payload_size_mib = 64
+max_boot_image_bytes = 100663296
+ramdisk_max_bytes = 14680064
+bootimg_header_version = 2
+
+[kernel]
+source_path = "external/refer/xnu"
+configuration = "DEVELOPMENT"
+target_arch = "arm64"
+build_entry = "build/bin/uni-legacy-kernel"
+make_args = [
+    "ARCH_CONFIGS=ARM64",
+    "KERNEL_CONFIGS=DEVELOPMENT",
+    "SDKROOT=iphoneos",
+    "ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64",
+    "RC_DARWIN_KERNEL_VERSION=23.6.0",
+    "RC_PROJECT_SOURCE_VERSION=10063.141.1",
+    "BUILD_LTO=0",
+    "BOUND_CHECKS=0",
+    "BUILD_WERROR=0",
+    "ZERO_AR_DATE=1",
+]
+extra_cflags = [
+    "-Wno-reserved-identifier",
+    "-Wno-pre-c11-compat",
+    "-Wno-missing-designated-field-initializers",
+    "-Wno-suggest-override",
+    "-Wno-unnecessary-virtual-specifier",
+    "-Wno-suggest-destructor-override",
+    "-Wno-ms-bitfield-padding",
+    "-DXNU_ARM64_16K_PAGES=1",
+    "-DXNU_NATIVE_PAN=1",
+    "-DXNU_SOURCE_CORECRYPTO14=1",
+    "-DXNU_BOOT_PROGRESS=0",
+]
+arm64_link_addr = "0xfffffff007004000"
+arm64_plkseg_addr = "0xfffffff004004000"
+large_memory_define = "-UARM_LARGE_MEMORY"
+
+[dtb]
+dts = "dts/kebab.dts"
+include_dirs = ["dts", "hardware/qcom/sm8250/dts"]
+adt_pipeline = "external/unixnu/scripts"
+adt_config = "adt/ipados17.toml"
+required_inputs = ["dts/kebab.dts", "hardware/qcom/sm8250/dts/sm8250.dtsi"]
+normalizations = ["/device-tree/chosen/random-seed"]
+
+[vars]
+LEGACY_BOARD_REPO_COMMIT = "a521d66f3bd7d9ce161fe38189bffc1132593551"
+LEGACY_SM8250_PIN = "023fa07ae5e7a4714db93a134dbec511531ee44d"
+LEGACY_PAYLOAD_VOLUME = "KEBABESP"

@@ -1,0 +1,25 @@
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -732,6 +732,7 @@
+ __attribute__((weak)) volatile uint32_t native_aes_registered = 0;
+ __attribute__((weak)) volatile uint32_t native_aes_kat_status = 0;
+ __attribute__((weak)) volatile uint32_t native_ufs_root_step = 0;
++__attribute__((weak)) volatile uint32_t native_ufs_pub_stage = 0;
+ __attribute__((weak)) volatile uint32_t kebab_usb_dbg_cfg = 0;
+ __attribute__((weak)) volatile uint32_t kebab_usb_dbg_conn = 0;
+ __attribute__((weak)) volatile uint32_t kebab_usb_dbg_rel = 0;
+@@ -1055,11 +1056,12 @@
+ 		    (unsigned)kebab_usb_dbg_rel, (unsigned)kebab_usb_dbg_in,
+ 		    (unsigned)kebab_usb_dbg_head, (unsigned)kebab_usb_dbg_tail,
+ 		    (unsigned)kebab_usb_dbg_tx);
+-		printf("KEBAB FIND: wait root (timeout=%ds) aes=%u/%u ufs=s%u/p%u/r%llu\n",
++		printf("KEBAB FIND: wait root (timeout=%ds) aes=%u/%u ufs=s%u/p%u/r%llu pub=%u\n",
+ 		    ROOTDEVICETIMEOUT,
+ 		    (unsigned)native_aes_registered, (unsigned)native_aes_kat_status,
+ 		    (unsigned)native_ufs_root_step, (unsigned)native_ufs_blocks_published,
+-		    (unsigned long long)native_ufs_block_reads);
++		    (unsigned long long)native_ufs_block_reads,
++		    (unsigned)native_ufs_pub_stage);
+ 		service = IOService::waitForService( matching, &t );
+ 		if (!service) {
+ 			printf("KEBAB FIND: timeout aes=%u/%u ufs=s%u/p%u/r%llu fail=%s\n",

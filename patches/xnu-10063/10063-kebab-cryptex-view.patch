@@ -1,0 +1,43 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7447,6 +7447,40 @@
+ 	printf("KEBAB INIT: bindfs union /usr/lib -> %d\n", error);
+ 	if (error) return error;
+ 
++#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
++	static const char pkd_src[] = "/private/preboot/System/Library/PrivateFrameworks/PlugInKitDaemon.framework";
++	error = kernel_mount("bindfs", NULLVP, NULLVP, "/System/Library/PrivateFrameworks/PlugInKitDaemon.framework",
++	    (void *)(uintptr_t)pkd_src, sizeof(pkd_src),
++	    MNT_RDONLY | MNT_UNION | MNT_NOSUID | MNT_NODEV, 0, vfs_context_kernel());
++	printf("KEBAB INIT: PlugInKitDaemon union -> %d\n", error);
++	static const char *const crypt_dirs[] = {
++		"/private/var/ngpu", "/private/var/ngpu/preboot",
++		"/private/var/ngpu/preboot/Cryptexes", "/private/var/ngpu/preboot/Cryptexes/OS",
++		"/private/var/ngpu/preboot/Cryptexes/OS/System", "/private/var/ngpu/preboot/Cryptexes/OS/usr",
++	};
++	for (unsigned i = 0; i < sizeof(crypt_dirs) / sizeof(crypt_dirs[0]); ++i) {
++		int mk = kebab_var_mkdir(p, scratch, crypt_dirs[i], 0755, 0, 0);
++		if (mk) printf("KEBAB INIT: cryptex mkdir %s -> %d\n", crypt_dirs[i], mk);
++	}
++	error = kernel_mount("bindfs", NULLVP, NULLVP, "/private/preboot",
++	    (void *)(uintptr_t)"/private/var/ngpu/preboot",
++	    sizeof("/private/var/ngpu/preboot"), MNT_RDONLY | MNT_UNION, 0, vfs_context_kernel());
++	printf("KEBAB INIT: preboot union -> %d\n", error);
++	static const char crypt_src_system[] = "/System";
++	error = kernel_mount("bindfs", NULLVP, NULLVP, "/private/preboot/Cryptexes/OS/System",
++	    (void *)(uintptr_t)crypt_src_system, sizeof(crypt_src_system), MNT_RDONLY, 0, vfs_context_kernel());
++	printf("KEBAB INIT: Cryptexes System -> %d\n", error);
++	static const char crypt_src_usr[] = "/usr";
++	error = kernel_mount("bindfs", NULLVP, NULLVP, "/private/preboot/Cryptexes/OS/usr",
++	    (void *)(uintptr_t)crypt_src_usr, sizeof(crypt_src_usr), MNT_RDONLY, 0, vfs_context_kernel());
++	printf("KEBAB INIT: Cryptexes usr -> %d\n", error);
++	{
++		extern bool sm8250_touch_hid_start(void);
++		bool th = sm8250_touch_hid_start();
++		printf("KEBAB INIT: touch HID start -> %u\n", th ? 1U : 0U);
++	}
++#endif
++
+ 	error = kebab_prepare_init_stdio();
+ 	printf("KEBAB INIT: stdio /dev/null (fd 0..2) -> %d\n", error);
+ 	if (error) return error;

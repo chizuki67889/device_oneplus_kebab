@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// OnePlus 8T (kebab) board device tree. The SM8250 controllers come from the
+// SoC DTSI; this file keeps the board's memory window and the reservations the
+// bootloader reads.
+/dts-v1/;
+/include/ "sm8250.dtsi"
+
+/ {
+    model = "OnePlus 8T";
+    // The bootloader identifies the board from the DTB: the Qualcomm SoC/board
+    // ids and the OnePlus DT id/PCB range are the values the stock kebab DTB
+    // carries. Without them ABL refuses the boot image ("The current
+    // image(boot/recovery) have been destroyed and can not boot").
+    compatible = "oneplus,kebab", "qcom,kona-mtp", "qcom,kona", "qcom,mtp", "qcom,sm8250";
+    qcom,msm-id = <0x164 0x20001>;
+    qcom,board-id = <0x10008 0x00>;
+    oplus,dtsi_no = <0x4d5d>;
+    oplus,pcb_range = <0x00 0x38>;
+
+    // The bring-up declares one contiguous window in the first DRAM bank region,
+    // 0x80000000 + 3 GiB; DarwinBoot places the kernel window inside it and the
+    // ADT generator reads dram-base/dram-size from here. The full DRAM map is
+    // discontiguous (0x80000000+0x39900000, 0xC0000000+0xC0000000,
+    // 0x200000000+0x200000000).
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0xc0000000>;
+    };
+
+    // ABL hands the framebuffer over only when the boot image tree carries the
+    // continuous splash reservation it writes for Android; without this node it
+    // logs "Could not get splash memory region node" and the panel stays dark.
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        cont_splash_region@9c000000 {
+            label = "cont_splash_region";
+            reg = <0 0x9c000000 0 0x2300000>;
+        };
+    };
+};
+
+// ArmCpu maps GICv3 via /arm-io/intc; override sm8250.dtsi's "gic" ADT name.
+&gic {
+    unixnu,adt-name = "intc";
+};

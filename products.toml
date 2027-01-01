@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# OnePlus 8T (kebab) product on the YouNiXNU refactored build.
+
+schema_version = 1
+
+[[product]]
+name = "uni_kebab"
+device = "kebab"
+supported_releases = ["ipados17"]
+allowed_base_variants = ["global:reference"]
+defconfig = "kebab_defconfig"
+kernel_configuration = "DEVELOPMENT"
+soc_patch_series = "patches/xnu/series"
+patch_series = "patches/xnu-10063/series.toml"
+
+[product.releases.ipados17]
+defconfig = "kebab_defconfig"
+components = [
+    "ArmDTPlatform",
+    "ArmCpu",
+    "SoftwareAES",
+    "AppleKeyStoreState",
+    "ShengUfs",
+    "RamBlock",
+    "GopFramebuffer",
+    "XnuPrelink",
+    "DarwinBoot",
+]
+archive_order = [
+    "build-corecrypto-14.py",
+    "build-corecrypto-14.py --namespace",
+    "component:ArmDTPlatform",
+    "component:ArmCpu",
+    "component:SoftwareAES",
+    "build-software-aes-bindings.py",
+    "build-libpthread-kernel.py",
+    "build-kebab-stubs.py",
+    "build-root-policy-archive.py --tree . --policies scripts/policies/ipados-17.7.11-21H461 --output build/verified-root-kebab",
+    "component:ShengUfs",
+    "build-storage-bindings.py --object build/sheng-ufs/NativeUfs.o --archive libShengUfs.a",
+    "build-platform-power.py",
+    "build-sm8250-watchdog.py",
+    "build-sm8250-boot-status.py",
+    "build-sm8250-display.py",
+    "component:AppleKeyStoreState",
+    "build-sm8250-key-events.py",
+    "build-sm8250-touch-hid.py",
+    "component:RamBlock",
+    "build-storage-bindings.py --object build/ram-block/NativeRamBlock.o --archive libRamBlock.a --provided-by build/sheng-ufs/bindings.json",
+]
+
+[product.releases.ipados17.prelink]
+tool = "kits/XnuPrelink/emit_prelink.py"
+kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/mach.development.kebab"
+slide = "-0x1000000"
+early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0"
+roots = [
+    "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+    "com.apple.driver.AppleARMPlatform",
+    "com.apple.driver.AppleARMWatchdogTimer",
+    "com.apple.driver.AppleAudioClockLibs",
+    "com.apple.driver.AppleEffaceableStorage",
+    "com.apple.driver.AppleIISController",
+    "com.apple.driver.AppleM2ScalerCSCDriver",
+    "com.apple.driver.AppleMobileFileIntegrity",
+    "com.apple.driver.ApplePMGR",
+    "com.apple.driver.IODARTFamily",
+    "com.apple.filesystems.apfs",
+    "com.apple.iokit.CoreAnalyticsFamily",
+    "com.apple.iokit.IOAVFamily",
+    "com.apple.iokit.IOAudio2Family",
+    "com.apple.iokit.IOCECFamily",
+    "com.apple.iokit.IOCryptoAcceleratorFamily",
+    "com.apple.iokit.IOGPUFamily",
+    "com.apple.iokit.IOHDCPFamily",
+    "com.apple.iokit.IOMobileGraphicsFamily",
+    "com.apple.iokit.IOReportFamily",
+    "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+    "com.apple.iokit.IOStorageFamily",
+    "com.apple.iokit.IOSurface",
+    "com.apple.kec.Libm",
+    "com.apple.kec.corecrypto",
+    "com.apple.kext.AppleMatch",
+    "com.apple.kext.CoreTrust",
+    "com.apple.security.AppleImage4",
+    "com.apple.security.sandbox",
+    "com.apple.iokit.IOHIDFamily",
+    "com.apple.iokit.IOHIDEventDriver",
+]
+
+[product.releases.ipados17.legacy_adapter]
+legacy_scripts_root = "external/unixnu/scripts"
+script_overlays = ["external/unixnu-kebab/scripts"]
+xnu_work_rel = ".cache/xnu-work"
+device_dir_rel = "external/unixnu-kebab"
+os_profile_rel = "profiles/os/ipados-17.7.11-21H461/profile.toml"
+bootstrap_command = ["bash", "scripts/build-xnu-4k-baseline.sh"]
+bootstrap_required_outputs = [
+    "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/osfmk/DEVELOPMENT/startup.o.json",
+    "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/link.filelist",
+]
+bootstrap_required_any_of = [[
+    ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/Headers/kern/clock.h",
+    ".cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/kern/clock.h",
+]]
+pre_archive_scripts = ["scripts/prepare-storage-headers.py"]
+link_command = ["bash", "scripts/build-xnu-4k-baseline.sh"]
+raw_kernel_output = "build/xnu/ios-obj/DEVELOPMENT_ARM64_KEBAB/mach.development.kebab"
+prelink_enabled = true
+
+[product.releases.ipados17.legacy_adapter.bootstrap_env]
+XNU_BOOT_PROGRESS = "0"
+XNU_BOOTSTRAP = "1"
+
+[product.releases.ipados17.legacy_adapter.symlink_dir_contents]
+drivers = ["external/drivers"]
+kits = ["external/kits"]
+refer = ["external/refer"]
+
+[product.releases.ipados17.legacy_adapter.device_symlink_dir_contents]
+drivers = ["external/drivers"]
+
+[product.releases.ipados17.legacy_adapter.symlink_maps]
+"components.toml" = "external/unixnu/components.toml"
+"package" = "external/unixnu/package"
+"patches" = "external/unixnu/patches"
+"profiles" = "external/unixnu/profiles"
+"kits/kebab" = "external/unixnu-kebab/package"
+"kits/Sm8250Platform" = "hardware/qcom/sm8250/kits/Sm8250Platform"
+"drivers/ShengUfs" = "external/unixnu-kebab/drivers/ShengUfs"
+
+[product.releases.ipados17.legacy_adapter.ipsw]
+url = "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
+build = "21H461"
+product = "iPad7,1"
+version = "17.7.11"
+device_class = "j120ap"
+chip_id = 32785
+board_id = 12
+kernelcache_sha256 = "f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7"
+jobs = 16
+
+[product.releases.ipados17.legacy_adapter.env]
+CLT_PREFIX = "/opt/unixnu-linux/CommandLineTools/usr"
+XCTOOLCHAIN_PREFIX = "/opt/unixnu-linux/XcodeDefault.xctoolchain/usr"
+UNIXNU_TOOLCHAIN = "/opt/unixnu-linux"
+UNIXNU_SDKROOT = "{tree}/.cache/fakeroot"
+UNIXNU_SDK_VERSION = "17.0"
+UNIXNU_PLATFORM_PATH = "{tree}/.cache/fakeroot/Platforms/iPhoneOS.platform"
+XNU_TOOLCHAIN_BIN = "/opt/unixnu-linux/CommandLineTools/usr/bin /opt/unixnu-linux/XcodeDefault.xctoolchain/usr/bin"
+CROSS_CLANG = "/opt/unixnu-linux/llvm/bin/clang"
+DARWIN_TRIPLE = "arm64-apple-ios17.0"
+CROSS_EXTRA_FLAGS = "-mllvm -disable-atexit-based-global-dtor-lowering"
+CCC_OVERRIDE_OPTIONS = "# +-Wno-missing-designated-field-initializers +-Wno-unused-but-set-global"
+UNIXNU_XNU_TARGET = "ios"
+UNIXNU_XNU_ARCH = "arm64"
+UNIXNU_IOS_VERSION = "17.0"
+UNIXNU_XNU_VERSION = "10063.141.1"
+UNIXNU_XNU_TAG = "xnu-10063.141.1"
+UNIXNU_XNU_COMMIT = "d8b80295118ef25ac3a784134bcf95cd8e88109f"
+UNIXNU_XNU_DARWIN = "23.6.0"
+UNIXNU_DRIVERKIT_TAG = "xnu-10063.121.3"
+UNIXNU_TRUSTCACHE_TAG = "xnu-8796.101.5"
+UNIXNU_AVAILABILITYVERSIONS_TAG = "AvailabilityVersions-141.1"
+UNIXNU_AVAILABILITYVERSIONS_COMMIT = "933f9360f1b70dfbda5548386a3d65e0358b4f7d"
+UNIXNU_LIBPLATFORM_TAG = "libplatform-316.100.10"
+UNIXNU_LIBPLATFORM_COMMIT = "a00a4cc36da2110578bcf3b8eeeeb93dcc7f4e11"
+UNIXNU_LIBDISPATCH_TAG = "libdispatch-1477.100.9"
+UNIXNU_LIBDISPATCH_COMMIT = "30fe6a7d945340ce69cef121132f049e810089a5"
+UNIXNU_LIBPTHREAD_TAG = "libpthread-519.120.4"
+UNIXNU_LIBPTHREAD_COMMIT = "c0e60fb5ecfc54cf379c261d3f9572cc22ded891"
+UNIXNU_IOSTORAGEFAMILY_TAG = "main"
+UNIXNU_IOSTORAGEFAMILY_COMMIT = "e45fbe30a7879e0b16e26dddb78538f1b00e0bff"
+UNIXNU_IPSW_BUILD = "21H461"
+UNIXNU_ROOT_OS_UUID = "04769D26-2CA0-4825-B443-E2E5F88300F2"
+XNU_OWNER_ROOT_VOLUME_UUID = "04769D26-2CA0-4825-B443-E2E5F88300F2"
+UNIXNU_ALLOW_MISSING_FIRMWARE = "1"
+UNIXNU_GENERATED_DIR = "{tree}/build/generated"

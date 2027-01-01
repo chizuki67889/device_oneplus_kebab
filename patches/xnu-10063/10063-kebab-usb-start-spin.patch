@@ -1,0 +1,154 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -34,6 +34,23 @@
+ #include <arm/dbgwrap.h>
+ #include "kebab_usb_prepare.h"
+ 
++/* The early bsd_init USB start must not block in delay(): its timer wakeup
++ * has not completed before this point on kebab.  Use the same busy wait the
++ * USB prepare path uses. */
++extern void machine_delay_until(uint64_t interval, uint64_t deadline);
++
++static void
++kebab_usb_delay(int usec)
++{
++    uint64_t abstime;
++
++    if (usec <= 0) {
++        return;
++    }
++    clock_interval_to_absolutetime_interval((uint32_t)usec, 1000, &abstime);
++    machine_delay_until(abstime, mach_absolute_time() + abstime);
++}
++
+ static void ud_bus_error_report(const char *when);
+ 
+ /* Declared in arm/machine_routines.h, behind a guard this build does not
+@@ -347,7 +364,7 @@
+ static void
+ ud_sleep_ms(unsigned ms)
+ {
+-	delay(ms * 1000);
++	kebab_usb_delay(ms * 1000);
+ }
+ 
+ static int
+@@ -364,7 +381,7 @@
+ 			uint32_t status = (v >> 12) & 15;
+ 			return status ? -(int)(16 + status) : 0;
+ 		}
+-		delay(1);
++		kebab_usb_delay(1);
+ 	}
+ 	/* Command outcome is unknown: retain DMA ownership until a core fence. */
+ 	ud.failed = true;
+@@ -622,7 +639,7 @@
+ 		ud_poll_locked();
+ 		if (ud.dead || (!ud.ep[EP_BULK_IN].busy &&
+ 		    !ud.tx_pending && ud.log_head == ud.log_tail)) return;
+-		delay(100);
++		kebab_usb_delay(100);
+ 	}
+ }
+ 
+@@ -1169,10 +1186,10 @@
+ 	dwc_wr(DEVTEN, 0);
+ 	dwc_wr(DCTL, dwc_rd(DCTL) & ~DCTL_RUN_STOP);
+ 	unsigned i;
+-	for (i = 0; i < 1000 && !(dwc_rd(DSTS) & DSTS_DEVCTRLHLT); i++) delay(100);
++	for (i = 0; i < 1000 && !(dwc_rd(DSTS) & DSTS_DEVCTRLHLT); i++) kebab_usb_delay(100);
+ 	if (!(dwc_rd(DSTS) & DSTS_DEVCTRLHLT)) goto dead;
+ 	dwc_wr(DCTL, DCTL_CSFTRST);
+-	for (i = 0; i < 1000 && (dwc_rd(DCTL) & DCTL_CSFTRST); i++) delay(100);
++	for (i = 0; i < 1000 && (dwc_rd(DCTL) & DCTL_CSFTRST); i++) kebab_usb_delay(100);
+ 	if (dwc_rd(DCTL) & DCTL_CSFTRST) goto dead;
+ 	/* Controller reset, not a software flag, returned all DMA ownership. */
+ 	memset(ud.ep, 0, sizeof(ud.ep));
+@@ -1203,7 +1220,7 @@
+ 	dwc_wr(DALEPENA, 3);
+ 	dwc_wr(DEVTEN, DEVTEN_DEVICE);
+ 	dwc_wr(DCTL, dwc_rd(DCTL) | DCTL_RUN_STOP);
+-	for (i = 0; i < 1000 && (dwc_rd(DSTS) & DSTS_DEVCTRLHLT); i++) delay(100);
++	for (i = 0; i < 1000 && (dwc_rd(DSTS) & DSTS_DEVCTRLHLT); i++) kebab_usb_delay(100);
+ 	if (dwc_rd(DSTS) & DSTS_DEVCTRLHLT) goto dead;
+ 	ud_start_setup();
+ 	if (ud.failed) goto dead;
+@@ -1352,11 +1369,13 @@
+ 		}
+ 		printf("KEBAB USB: prepare ok\n");
+ 	}
++	printf("KEBAB USB: start controller setup\n");
+ 	ud.dwc = ml_io_map(DWC3_PA, DWC3_SIZE);
+ 	if (ud.dwc == 0) {
+ 		printf("KEBAB USB: cannot map the controller\n");
+ 		return;
+ 	}
++	printf("KEBAB USB: controller mapped\n");
+ 	ud.qs = ml_io_map(QSCRATCH_PA, 0x100);
+ 	/* wired pages need a real tag: VM_KERN_MEMORY_NONE trips an assertion */
+ 	if (kmem_alloc(kernel_map, &ud.dma, UD_SIZE, KMA_DATA | KMA_NOFAIL,
+@@ -1372,6 +1391,8 @@
+ 	bzero((void *)ud.dma, UD_SIZE);
+ 	/* hand the whole arena to the device once, before anything else uses it */
+ 	ud_to_dev(0, UD_SIZE);
++	printf("KEBAB USB: DMA arena ready at 0x%llx\n",
++	    (unsigned long long)ud.dma_pa);
+ 
+ 	/*
+ 	 * The USB2 PHY must not be suspended and LPM must be off before endpoint
+@@ -1381,10 +1402,11 @@
+ 	dwc_wr(GUSB2PHYCFG0, dwc_rd(GUSB2PHYCFG0) & ~((1u << 6) | (1u << 8)));
+ 
+ 	dwc_wr(DEVTEN, DEVTEN_DEVICE);
++	printf("KEBAB USB: core reset\n");
+ 	dwc_wr(DCTL, DCTL_CSFTRST);
+ 	int i;
+ 	for (i = 0; i < 500 && (dwc_rd(DCTL) & DCTL_CSFTRST); i++) {
+-		delay(1000);
++		kebab_usb_delay(1000);
+ 	}
+ 	printf("KEBAB USB: reset %s after %d ms, GCTL 0x%08x DCFG 0x%08x GSNPSID 0x%08x\n",
+ 	    (dwc_rd(DCTL) & DCTL_CSFTRST) ? "STUCK" : "done", i,
+@@ -1488,7 +1510,7 @@
+ 
+ 	dwc_wr(DCTL, dwc_rd(DCTL) | DCTL_RUN_STOP);
+ 	for (i = 0; i < 500 && (dwc_rd(DSTS) & DSTS_DEVCTRLHLT); i++) {
+-		delay(1000);
++		kebab_usb_delay(1000);
+ 	}
+ 	if (dwc_rd(DSTS) & DSTS_DEVCTRLHLT) {
+ 		printf("KEBAB USB: controller did not start (DSTS 0x%08x)\n", dwc_rd(DSTS));
+@@ -1543,7 +1565,7 @@
+ 			ud_leave(irq);
+ 		}
+ 		if (c >= 0) return c;
+-		if (wait) delay(1000);
++		if (wait) kebab_usb_delay(1000);
+ 	}
+ 	return -1;
+ }
+@@ -1716,13 +1738,13 @@
+ 	uint32_t cpu = (uint32_t)cpu_number() + 1;
+ 	if (!os_atomic_cmpxchg(&ud.panic_cpu, 0u, cpu, acq_rel)) {
+ 		/* A second/nested terminal spinner must not re-enter the transport. */
+-		for (;;) delay(1000);
++		for (;;) kebab_usb_delay(1000);
+ 	}
+ 	bool taken = false;
+ 	for (;;) {
+ 		if (!taken) {
+ 			taken = ud_panic_takeover();
+-			if (!taken) { delay(1000); continue; }
++			if (!taken) { kebab_usb_delay(1000); continue; }
+ 		}
+ 		boolean_t irq;
+ 		if (ud.running && ud_enter(&irq)) {
+@@ -1743,7 +1765,7 @@
+ 		 * port does not carry; a console pump does not need the hand-back.
+ 		 */
+ 		(void)0;
+-		delay(1000);
++		kebab_usb_delay(1000);
+ 	}
+ }
+ 

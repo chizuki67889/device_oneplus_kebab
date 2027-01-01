@@ -1,0 +1,44 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -233,6 +233,7 @@
+ 	bool        console_input;
+ 	bool        panic_hook;
+ 	bool        want_panic;
++	bool        log_release;
+ 	uint32_t    tx_bytes;
+ 	uint32_t    ep0_progress;  /* packed state, see docs/EP0-PROBE.md */
+ 	uint32_t    ep0_seq;       /* transitions recorded; low byte packs in */
+@@ -652,6 +653,7 @@
+ 	if (reset) ud.resets++;
+ 	else ud.disconnects++;
+ 	ud.connected = reset;
++	ud.log_release = false;
+ 	ud.bus_pending = reset ? 1 : 2;
+ 	ud.configured = false;
+ 	ud.config_pending = ud.halt_pending = -1;
+@@ -1017,6 +1019,16 @@
+ 		for (uint32_t i = 0; i + 6 <= received; i++)
+ 			if (!memcmp(buf + i, "PANIC!", 6)) ud.want_panic = true;
+ 	}
++	if (!ud.log_release) {
++		for (uint32_t i = 0; i + 4 <= received; i++) {
++			if (!memcmp(buf + i, "LOG!", 4)) {
++				ud.log_release = true;
++				printf("KEBAB USB: host log release requested head=%u tail=%u\n",
++				    (unsigned)ud.log_head, (unsigned)ud.log_tail);
++				break;
++			}
++		}
++	}
+ 	/* Refresh the 32-entry trace after reopening, without a new kernel build.
+ 	 * Text commands are disabled when serial KDP owns the byte stream. */
+ 	if (panic_active() && !kebab_usb_kdp_enabled()) {
+@@ -1167,7 +1179,7 @@
+ static void
+ ud_pump_log(void)
+ {
+-	if (!ud.configured || !ud.connected || !(ud.control_lines & 1u) || ud.failed || ud.dead ||
++	if (!ud.configured || !ud.connected || !ud.log_release || ud.failed || ud.dead ||
+ 	    ud.ep[EP_BULK_IN].busy || ud.ep[EP_BULK_IN].ending ||
+ 	    ud.ep[EP_BULK_IN].halted || ud.halt_pending == EP_BULK_IN) return;
+ 	if (!ud.tx_pending)

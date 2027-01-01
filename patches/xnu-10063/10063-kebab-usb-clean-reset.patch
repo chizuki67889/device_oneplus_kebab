@@ -1,0 +1,122 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -76,6 +76,7 @@
+ 
+ #define GCTL            0xc110
+ #define GHWPARAMS0      0xc140
++#define GHWPARAMS1      0xc144
+ #define GHWPARAMS3      0xc14c
+ #define GHWPARAMS7      0xc15c
+ #define GUSB2PHYCFG0    0xc200
+@@ -1432,10 +1433,19 @@
+ 	 */
+ 	dwc_wr(GUSB2PHYCFG0, dwc_rd(GUSB2PHYCFG0) & ~((1u << 6) | (1u << 8)));
+ 
+-	dwc_wr(DEVTEN, DEVTEN_DEVICE);
++	/* Halt before reset, as QcomXnuUsbDebug and Linux do. */
++	printf("KEBAB USB: halt before reset\n");
++	dwc_wr(DCTL, dwc_rd(DCTL) & ~DCTL_RUN_STOP);
++	int i;
++	for (i = 0; i < 1000 && !(dwc_rd(DSTS) & DSTS_DEVCTRLHLT); i++) {
++		kebab_usb_delay(50);
++	}
++	if (!(dwc_rd(DSTS) & DSTS_DEVCTRLHLT)) {
++		printf("KEBAB USB: controller did not halt before reset\n");
++		return;
++	}
+ 	printf("KEBAB USB: core reset\n");
+ 	dwc_wr(DCTL, DCTL_CSFTRST);
+-	int i;
+ 	for (i = 0; i < 500 && (dwc_rd(DCTL) & DCTL_CSFTRST); i++) {
+ 		kebab_usb_delay(1000);
+ 	}
+@@ -1448,9 +1458,35 @@
+ 		return;
+ 	}
+ 
+-	/* device mode, high speed, address 0 */
+-	dwc_wr(GCTL, (dwc_rd(GCTL) & ~(3u << 12)) | (2u << 12));
+-	dwc_wr(DCFG, dwc_rd(DCFG) & ~(DCFG_SPEED_MASK | DCFG_ADDR_MASK));
++	/*
++	 * A previous USB owner (ABL/fastboot) can leave DEVTEN, DALEPENA and
++	 * other interrupters with unacknowledged events. Halt precedes
++	 * replacing every event-DMA mapping, exactly as QcomXnuUsbDebug does.
++	 */
++	dwc_wr(DEVTEN, 0);
++	dwc_wr(DALEPENA, 0);
++	{
++		uint32_t interrupts = (dwc_rd(GHWPARAMS1) >> 15) & 0x3f;
++		printf("KEBAB USB: GHWPARAMS1 0x%08x interrupts %u\n",
++		    dwc_rd(GHWPARAMS1), interrupts);
++		if (!interrupts || interrupts > 32) {
++			printf("KEBAB USB: invalid interrupter count\n");
++			return;
++		}
++		for (unsigned n = 0; n < interrupts; n++) {
++			dwc_wr(0xc408 + 0x10 * n, 1u << 31);
++			uint32_t count = dwc_rd(0xc40c + 0x10 * n) & 0xffff;
++			dwc_wr(0xc40c + 0x10 * n, count);
++			dwc_wr(0xc400 + 0x10 * n, 0);
++			dwc_wr(0xc404 + 0x10 * n, 0);
++		}
++	}
++	bzero((void *)ud.dma, UD_SIZE);
++	ud_to_dev(0, UD_SIZE);
++
++	/* device mode, high speed, address 0; drop LPM and hibernation */
++	dwc_wr(GCTL, (dwc_rd(GCTL) & ~((3u << 12) | (1u << 1))) | (2u << 12));
++	dwc_wr(DCFG, dwc_rd(DCFG) & ~(DCFG_SPEED_MASK | DCFG_ADDR_MASK | (1u << 22)));
+ 	printf("KEBAB USB: device mode GCTL 0x%08x DCFG 0x%08x DCTL 0x%08x DSTS 0x%08x GSTS 0x%08x\n",
+ 	    dwc_rd(GCTL), dwc_rd(DCFG), dwc_rd(DCTL), dwc_rd(DSTS), dwc_rd(0xc118));
+ 
+@@ -1505,24 +1541,6 @@
+ 		ud_smmu_report();
+ 		return;
+ 	}
+-	{
+-		uint32_t hw3 = dwc_rd(GHWPARAMS3);
+-		uint32_t total_eps = (hw3 >> 12) & 0x3f;
+-		printf("KEBAB USB: GHWPARAMS3 0x%08x total_eps %u\n", hw3, total_eps);
+-		if (!total_eps || total_eps > 32) {
+-			printf("KEBAB USB: invalid endpoint count\n");
+-			return;
+-		}
+-		for (unsigned ep = 0; ep < total_eps; ep++) {
+-			if (ud_epcmd(ep, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
+-				printf("KEBAB USB: step 1 resource ep%u failed\n", ep);
+-				ud_bus_error_report("resource");
+-				ud_smmu_report();
+-				return;
+-			}
+-		}
+-		printf("KEBAB USB: step 1 resources assigned %u\n", total_eps);
+-	}
+ 	printf("KEBAB USB: step 2 ep0 out cfg\n");
+ 	if (ud_epcmd(EP0_OUT, DEPCMD_SETEPCONFIG, DEPCFG_PARAM0(EP_TYPE_CONTROL, 64, 0),
+ 	    DEPCFG_PARAM1(EP0_OUT), 0)) {
+@@ -1531,7 +1549,11 @@
+ 		ud_smmu_report();
+ 		return;
+ 	}
+-	printf("KEBAB USB: step 3 ep0 out resources (already assigned)\n");
++	printf("KEBAB USB: step 3 ep0 out resources\n");
++	if (ud_epcmd(EP0_OUT, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
++		printf("KEBAB USB: step 3 failed\n");
++		return;
++	}
+ 	printf("KEBAB USB: step 4 ep0 in cfg\n");
+ 	if (ud_epcmd(EP0_IN, DEPCMD_SETEPCONFIG, DEPCFG_PARAM0(EP_TYPE_CONTROL, 64, 0),
+ 	    DEPCFG_PARAM1(EP0_IN), 0)) {
+@@ -1539,7 +1561,11 @@
+ 		return;
+ 	}
+ 	ud_smmu_report();
+-	printf("KEBAB USB: step 5 ep0 in resources (already assigned)\n");
++	printf("KEBAB USB: step 5 ep0 in resources\n");
++	if (ud_epcmd(EP0_IN, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
++		printf("KEBAB USB: step 5 failed\n");
++		return;
++	}
+ 	dwc_wr(DALEPENA, (1u << EP0_OUT) | (1u << EP0_IN));
+ 	printf("KEBAB USB: step 6 endpoints enabled\n");
+ 

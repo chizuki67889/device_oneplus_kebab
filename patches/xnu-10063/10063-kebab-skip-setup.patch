@@ -1,0 +1,104 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7234,6 +7234,93 @@
+ }
+ 
+ static int
++kebab_var_write_bytes(const char *path, const char *data, size_t len,
++    int mode, uid_t uid, gid_t gid, vfs_context_t ctx)
++{
++	vnode_t vp = NULLVP;
++	int error = vnode_open(path, O_CREAT | O_TRUNC | FWRITE | O_NOFOLLOW, mode, 0, &vp, ctx);
++	if (error) return error;
++	int resid = 0;
++	error = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)data, (int)len, 0,
++	    UIO_SYSSPACE, IO_NOAUTH | IO_UNIT, vfs_context_ucred(ctx), &resid,
++	    vfs_context_proc(ctx));
++	if (!error && resid) error = EIO;
++	if (!error) error = kebab_var_set(vp, mode, uid, gid, ctx);
++	if (!error) error = VNOP_FSYNC(vp, MNT_WAIT, ctx);
++	int close_error = vnode_close(vp, FWRITE, ctx);
++	return error ? error : close_error;
++}
++
++static void
++kebab_var_write_skip_setup(vfs_context_t ctx)
++{
++	static const char migration_plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<plist version=\"1.0\"><dict>\n"
++	    "<key>LastSystemVersion</key><string>21H461</string>\n"
++	    "<key>DMUserDataDisposition</key><dict>\n"
++	    "<key>SyntheticDidUpgrade</key><false/>\n"
++	    "<key>buildVersion</key><string>21H461</string>\n"
++	    "</dict>\n"
++	    "</dict></plist>\n";
++	static const char springboard_plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<plist version=\"1.0\"><dict>\n"
++	    "<key>BKNoWatchdogs</key><true/>\n"
++	    "<key>FBLaunchWatchdogExceptions</key><dict>\n"
++	    "<key>com.apple.purplebuddy</key><real>100</real>\n"
++	    "</dict>\n"
++	    "<key>MCForceShowCloudConfigurationUI</key><false/>\n"
++	    "<key>SBDisableAutoDim</key><true/>\n"
++	    "<key>SBDontDimOrLockOnAC</key><true/>\n"
++	    "<key>SBDisableIdleSleep</key><true/>\n"
++	    "</dict></plist>\n";
++	static const char purplebuddy_plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<plist version=\"1.0\"><dict>\n"
++	    "<key>SetupDone</key><true/>\n"
++	    "<key>SetupFinishedAllSteps</key><true/>\n"
++	    "<key>SetupVersion</key><integer>11</integer>\n"
++	    "<key>daemonizeNeedsToRun</key><false/>\n"
++	    "</dict></plist>\n";
++	static const char purplebuddy_nb_plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<plist version=\"1.0\"><dict>\n"
++	    "<key>ShouldRunDiagnosticsMiniBuddy</key><false/>\n"
++	    "<key>ShouldRunHSA2MiniBuddy</key><false/>\n"
++	    "<key>ShouldRunKeychainSyncMiniBuddy</key><false/>\n"
++	    "<key>ShouldRunMesaMiniBuddy</key><false/>\n"
++	    "<key>ShouldRunPaymentMiniBuddy</key><false/>\n"
++	    "<key>ShouldRunStandardMiniBuddy</key><false/>\n"
++	    "<key>SilentICDPUpgrade</key><false/>\n"
++	    "</dict></plist>\n";
++	static const char mc_nb_plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<plist version=\"1.0\"><dict>\n"
++	    "<key>LockdownActivationIndicatesCloudConfigurationAvailable</key><false/>\n"
++	    "</dict></plist>\n";
++	static const struct { const char *path; const char *xml; } prefs[] = {
++		{"/private/var/mobile/Library/Preferences/com.apple.migration.plist", migration_plist},
++		{"/private/var/mobile/Library/Preferences/com.apple.springboard.plist", springboard_plist},
++		{"/private/var/mobile/Library/Preferences/com.apple.purplebuddy.plist", purplebuddy_plist},
++		{"/private/var/mobile/Library/Preferences/com.apple.purplebuddy.notbackedup.plist", purplebuddy_nb_plist},
++		{"/private/var/mobile/Library/Preferences/com.apple.managedconfiguration.notbackedup.plist", mc_nb_plist},
++	};
++	unsigned ok = 0, fail = 0;
++	for (unsigned i = 0; i < sizeof(prefs) / sizeof(prefs[0]); ++i) {
++		int err = kebab_var_write_bytes(prefs[i].path, prefs[i].xml,
++		    strlen(prefs[i].xml), 0600, 501, 501, ctx);
++		if (err) {
++			printf("KEBAB INIT: skip-setup write %s -> %d\n", prefs[i].path, err);
++			fail++;
++		} else {
++			ok++;
++		}
++	}
++	printf("KEBAB INIT: skip-setup prefs ok=%u fail=%u\n", ok, fail);
++}
++
++static int
+ kebab_var_copy(proc_t p, user_addr_t scratch, vnode_t source)
+ {
+ 	vfs_context_t ctx = vfs_context_current();
+@@ -7282,6 +7369,7 @@
+ 		kebab_var_mkdir(p, scratch, required[i].path, required[i].mode,
+ 		    required[i].uid, required[i].uid);
+ 	}
++	kebab_var_write_skip_setup(ctx);
+ 	printf("KEBAB INIT: var copy dirs=%d files=%d failures=%d\n", dirs, files, failures);
+ 	return 0;
+ }

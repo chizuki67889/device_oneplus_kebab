@@ -1,0 +1,359 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Ordered kebab XNU 10063 device patch series (legacy UniXNU-kebab).
+# Applied after the SM8250 SoC series in the YouNiXNU build.
+
+schema_version = 1
+device = "kebab"
+xnu = "xnu-10063"
+
+[[patch]]
+file = "armvirt-platform-personality.patch"
+sha256 = "00e7054c9ff2ae82b66f27bfbefd7620e9000503ea5b38b80aa90aab1e4b7225"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:armvirt-platform-personality.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-bringup.patch"
+sha256 = "98cd8bfcb77215161bcea69d7755773b3fa77fc23b60de7fe319977a7f2b275b"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-bringup.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-adt-ufshc.patch"
+sha256 = "e31352581f0b8d1a282c97d821cd95fe1d8e75735a8a933d56299c1a7b294eaf"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-adt-ufshc.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-ufs-normal.patch"
+sha256 = "459f910188b8ea3fd764e81c90f57816b5ac933b390557d0bc03b57f290b6e7a"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-ufs-normal.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-prepare.patch"
+sha256 = "d4eee5ce4a09f89a46b793c7870087e9adc4856785a2bec6e8ee7701a2b562a0"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-prepare.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-reset-spin.patch"
+sha256 = "34f64f80e0396ee0595fa0655c053c83dd050e88d74439fc5682a6709620740b"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-reset-spin.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-reset-spin-proto.patch"
+sha256 = "cff0d30744d5768a6b40b36f12de44c5dc86a6d9a6669df08e8580eb9ff78408"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-reset-spin-proto.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-start-spin.patch"
+sha256 = "916c09f87007b8052ebbfe0cb8a36814c033a08e703985a194a624dc2527eb3a"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-start-spin.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-epcmd-phy.patch"
+sha256 = "a8d65873683114c43a742dcedd87f864b47ba19bb9b593234c005c0967a16386"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-epcmd-phy.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-smmu-bypass.patch"
+sha256 = "25e027ad5e0830d1a28b54f4a2ce1db70026f88a490fa2b96bffb963b3ca112a"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-smmu-bypass.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-smmu-newentry.patch"
+sha256 = "e2a3a351a457f628a975731148a80289254d0f1752b161f5b60339df326008de"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-smmu-newentry.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-epcmd-timeout.patch"
+sha256 = "ba47ff65964c94a7b0e0520324c107f2f481964fad4b89efe64d9c6a3cb7222c"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-epcmd-timeout.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-resource-order.patch"
+sha256 = "d87548b3e8ced62d7d9a18df9745c9a88a1daef0565a4682af084e837949b933"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-resource-order.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-state-diagnostics.patch"
+sha256 = "87098ffd532223af33ac4d9edb433ccfdf054dd006ca3263493631c55ca65ba8"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-state-diagnostics.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-clean-reset.patch"
+sha256 = "ff096d905eeb7984948f891269ff1ddc83451a64b19cd9db3c0b1c00013e79e6"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-clean-reset.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-evt4k.patch"
+sha256 = "ae1d821364244317f2195240c4ed89aa4bb39c35d066d76b8410b0c49f4a62de"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-evt4k.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-devten-order.patch"
+sha256 = "2f40a371dbcf118e7bfa1aa9d93df97518db4acb09fba5653dfad76dfea42bc5"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-devten-order.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-cmdwait.patch"
+sha256 = "0a0d06bba7caeffb508a117a769858b13ae262e680be249a0013524c5caf778f"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-cmdwait.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-utmi-fix.patch"
+sha256 = "483257b278265609482e50f94dd9854d0fecbf86b45dffe080c20fce46fc361a"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-utmi-fix.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-log-buffer.patch"
+sha256 = "670b49c665add1e1bcc31f243f4c89488d0560d88750f8feb1ec9164f6e229f6"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-log-buffer.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-log-release.patch"
+sha256 = "a2d184ff5c1b2db38eb007bd426dcc37bd6bc09e22c319c94c6985541f69c7fb"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-log-release.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-debug-status.patch"
+sha256 = "72de7e0ad83e18dc4ff5120867807705165251598a0fc03ebf3148b33f22a38c"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-debug-status.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-ufs-ready.patch"
+sha256 = "4e78c3e9a34e95af1f45e66ca62f9bf9c6c6335d8d25a453615896490b522756"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-ufs-ready.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-disable-custom-ufs.patch"
+sha256 = "b43a4b2adb0e5507c6dd76f290146e5d28962e97cb49cea087257acdc2ee63c2"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-disable-custom-ufs.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-sheng-platform-power.patch"
+sha256 = "f5af46d841c6073b032c00c5bca03c06725d513acd71bf4c3d30babdb5b684ca"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-sheng-platform-power.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-native-ufs-personality.patch"
+sha256 = "02fe52c87a6bd801e602d03b54ce51de1362a2f2c6f75f5fc08122d3901aefff"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-native-ufs-personality.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-apfs-owner-root.patch"
+sha256 = "aff58462e582eaaa5d9f00452bf72d2f35469d6019d439ea33dcb859e7adfcfc"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-apfs-owner-root.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-phase2-userland.patch"
+sha256 = "7406ec13cb897d445aee9a40bd87e7fe45fc2b6692926d3c66000338da4dbbee"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-phase2-userland.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-native-16k.patch"
+sha256 = "1f8afccdb6d7a11c50221b2f74e61e95e69a474760ee7605ae1c74238ecb3732"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-native-16k.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-native-text-fixup.patch"
+sha256 = "c4dabb43d79fe23970ef24498f9cccaf15d1a9f6af23b7f2952bd75b3f248d9b"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-native-text-fixup.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-status-print.patch"
+sha256 = "1807851ffa68c1916df38b2dae29e25a912808c7864b2f842f9bb2aa824a9334"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-status-print.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-console-sink.patch"
+sha256 = "b1aab10fea96886dfe33be8077d820a6f8a99bad73f41f9c513220bad352399c"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-console-sink.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-usb-ring-1m.patch"
+sha256 = "b1d04f73ab3544c5b956d79e365a51dabdad414d3ef8c81997c41e5844ed0a5d"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-usb-ring-1m.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-ufs-pub-stage.patch"
+sha256 = "e8693b879320d0561d02b88f3c403dc16da50e947a4f7072ef39289522026739"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-ufs-pub-stage.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-auto-fastboot.patch"
+sha256 = "4a6005955095b91438184420f430c3492eaae0b1e0ec422071f13e5e0de45b98"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-auto-fastboot.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-owner-data-mount.patch"
+sha256 = "6d99fb35556723ee8bbebbd7253469cf5b88f5e8858786d5f59a2351da3a4a30"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-owner-data-mount.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-var-copy.patch"
+sha256 = "8d7b051c05abbfc6fdafaaf35821de9c2022e35aeb23e4158863430bf905e36c"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-var-copy.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-display-start.patch"
+sha256 = "2d0c3c4b4d27a023dc516df9f335631626eefed7b28bf45a1448800535587ad3"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-display-start.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-watchdog-start.patch"
+sha256 = "da9685c7e7e5ca6c9d204f6f239626bfcc0ff47f299ccc261d69c2ffc6e97035"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-watchdog-start.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-align-video-base.patch"
+sha256 = "2925a5ca9251e77e5a1b1170b57fcbe91226da2d5da01b6e498bc004cb538b61"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-align-video-base.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-cryptex-view.patch"
+sha256 = "0c94cd8cdfaf255d8d961f89f99be2f8566de04ac75c3a1d92440f4397f627d7"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-cryptex-view.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-skip-setup.patch"
+sha256 = "a556992a5a4a53403026654e35499e830e763a0a64d39ae14efd3814c7396981"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-skip-setup.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-panic-restart-filter.patch"
+sha256 = "e4fd50e48c775ebbb98843764667f07dc3cb0d7a4e0288d9412c93617c6b67b9"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-panic-restart-filter.patch@a521d66"
+
+[[patch]]
+file = "10063-kebab-launchd-disabled.patch"
+sha256 = "d23b171bbd066a0c7baff77a00385479f56696fa93a8833aebf9d4bcb5613830"
+reason = "OnePlus 8T kebab XNU 10063 device patch from chizuki67889/UniXNU-kebab."
+owner = "kebab-port"
+review_when = "Re-evaluate on XNU 10063/YouNiXNU upgrade."
+origin = "UniXNU-kebab:patches/xnu:10063-kebab-launchd-disabled.patch@a521d66"

@@ -1,0 +1,29 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -191,7 +191,7 @@
+ /* --------------------------------------------------------------- state */
+ 
+ #define DATA_EP_MASK    ((1u << EP_BULK_OUT) | (1u << EP_BULK_IN) | (1u << EP_NOTIFY))
+-#define LOG_RING_SIZE  16384
++#define LOG_RING_SIZE  65536
+ 
+ struct ud_endpoint {
+ 	uint32_t trb, length, ctl, resource;
+@@ -698,7 +698,7 @@
+ void
+ kebab_usb_log(const char *buf, size_t len)
+ {
+-	if (!ud.running || !buf || !len) return;
++	if (!buf || !len) return;
+ 	/* Serialize producers without waiting on a preempted console writer. */
+ 	boolean_t irq = ml_set_interrupts_enabled(FALSE);
+ 	uint32_t cpu = (uint32_t)cpu_number() + 1;
+@@ -1167,7 +1167,7 @@
+ static void
+ ud_pump_log(void)
+ {
+-	if (!ud.configured || !ud.connected || ud.failed || ud.dead ||
++	if (!ud.configured || !ud.connected || !(ud.control_lines & 1u) || ud.failed || ud.dead ||
+ 	    ud.ep[EP_BULK_IN].busy || ud.ep[EP_BULK_IN].ending ||
+ 	    ud.ep[EP_BULK_IN].halted || ud.halt_pending == EP_BULK_IN) return;
+ 	if (!ud.tx_pending)

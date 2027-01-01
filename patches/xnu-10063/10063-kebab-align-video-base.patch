@@ -1,0 +1,11 @@
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -540,6 +540,8 @@
+ PE_current_console(PE_Video * info)
+ {
+ 	*info = PE_state.video;
++	/* kebab: bit0 is the video-console physical-address marker; IOKit/display clients need the real aligned base. */
++	info->v_baseAddr &= ~1ULL;
+ 	return 0;
+ }
+ 

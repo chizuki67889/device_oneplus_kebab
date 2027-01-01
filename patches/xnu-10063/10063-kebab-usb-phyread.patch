@@ -1,0 +1,46 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -402,7 +402,7 @@
+ ud_epcmd(unsigned ep, uint32_t cmd, uint32_t p0, uint32_t p1, uint32_t p2)
+ {
+ 	const uint32_t suspend = (1u << 6) | (1u << 8); /* SUSPHY | ENBLSLPM */
+-	uint32_t phy;
++	uint32_t phy, phy_after;
+ 
+ 	if (ud.failed || ud.dead) return -3;
+ 	uint64_t cmd_start = mach_absolute_time();
+@@ -410,7 +410,13 @@
+ 	 * Linux and QcomXnuUsbDebug clear them around every endpoint command,
+ 	 * not only before the core reset. */
+ 	phy = dwc_rd(GUSB2PHYCFG0);
+-	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy & ~suspend);
++	phy_after = phy;
++	if (phy & suspend) {
++		dwc_wr(GUSB2PHYCFG0, phy & ~suspend);
++		phy_after = dwc_rd(GUSB2PHYCFG0);
++		/* Give the USB2 PHY time to resume before the endpoint command. */
++		kebab_usb_delay(1000);
++	}
+ 	dwc_wr(DEPCMDPAR0(ep), p0);
+ 	dwc_wr(DEPCMDPAR1(ep), p1);
+ 	dwc_wr(DEPCMDPAR2(ep), p2);
+@@ -431,7 +437,7 @@
+ 	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
+ 	/* Some DWC3/DWC31 revisions complete the command only on the write that
+ 	 * restores the PHY config. Check once more before declaring failure. */
+-	for (unsigned i = 0; i < 1000; i++) {
++	for (unsigned i = 0; i < 100000; i++) {
+ 		uint32_t v = dwc_rd(DEPCMD(ep));
+ 		if (!(v & DEPCMD_CMDACT)) {
+ 			uint32_t status = (v >> 12) & 15;
+@@ -444,8 +450,8 @@
+ 		kebab_usb_delay(1);
+ 	}
+ 	/* Command outcome is unknown: retain DMA ownership until a core fence. */
+-	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x ticks %llu\n",
+-	    ep, cmd, dwc_rd(DEPCMD(ep)), phy,
++	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x after-clear 0x%08x ticks %llu\n",
++	    ep, cmd, dwc_rd(DEPCMD(ep)), phy, phy_after,
+ 	    (unsigned long long)(mach_absolute_time() - cmd_start));
+ 	ud.failed = true;
+ 	kebab_usb_ep0_note(ud.ep0_req, NOTE_FAULT, 1);

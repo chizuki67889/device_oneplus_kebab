@@ -1,0 +1,253 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -22,6 +22,7 @@
+ #include <kern/clock.h>
+ #include <kern/debug.h>
+ #include <kern/thread.h>
++#include <IOKit/IOPlatformExpert.h>
+ #include <machine/machine_routines.h>
+ #include <os/atomic_private.h>
+ #include <pexpert/pexpert.h>
+@@ -59,6 +60,28 @@
+  * satisfy; the negroni port spells it out for the same reason. */
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ 
++extern int (*PE_halt_restart)(unsigned int type);
++
++static void
++kebab_psci_system_reset(uint64_t fn)
++{
++	register uint64_t x0 __asm__("x0") = fn;
++	register uint64_t x1 __asm__("x1") = 0;
++	/* kebab's device tree has PSCI method = "smc". */
++	__asm__ volatile("smc #0" : "+r"(x0), "+r"(x1) : : "x2", "x3", "memory");
++	for (;;) {
++		__asm__ volatile("wfe");
++	}
++}
++
++static int
++kebab_halt_restart(unsigned int type)
++{
++	/* PSCI SYSTEM_OFF = 0x84000008, SYSTEM_RESET = 0x84000009. */
++	kebab_psci_system_reset(type == kPEHaltCPU ? 0x84000008ULL : 0x84000009ULL);
++	return 0;
++}
++
+ void kebab_usb_log(const char *buf, size_t len);
+ void kebab_usb_log_flush(void);
+ void kebab_usb_start(void);
+@@ -235,6 +258,9 @@
+ 	bool        console_input;
+ 	bool        panic_hook;
+ 	bool        want_panic;
++	bool        want_fastboot;
++	bool        fastboot_armed;
++	uint8_t     fastboot_match;
+ 	bool        log_release;
+ 	uint32_t    host_in_bytes;
+ 	uint32_t    tx_bytes;
+@@ -1023,6 +1049,21 @@
+ 		for (uint32_t i = 0; i + 6 <= received; i++)
+ 			if (!memcmp(buf + i, "PANIC!", 6)) ud.want_panic = true;
+ 	}
++	if (!ud.want_fastboot) {
++		static const char fb[] = "FASTBOOT!";
++		for (uint32_t i = 0; i < received; i++) {
++			char c = buf[i];
++			if (c == fb[ud.fastboot_match]) {
++				if (++ud.fastboot_match == sizeof(fb) - 1) {
++					ud.want_fastboot = true;
++					ud.fastboot_match = 0;
++					break;
++				}
++			} else {
++				ud.fastboot_match = (c == fb[0]) ? 1 : 0;
++			}
++		}
++	}
+ 	if (!ud.log_release) {
+ 		for (uint32_t i = 0; i + 4 <= received; i++) {
+ 			if (!memcmp(buf + i, "LOG!", 4)) {
+@@ -1232,15 +1273,21 @@
+ 		kebab_usb_dbg_tail = ud.log_tail;
+ 		kebab_usb_dbg_tx = ud.tx_pending;
+ 		boolean_t irq;
+-		bool trigger = false;
++		bool trigger = false, fastboot = false;
+ 		if (ud_enter(&irq)) {
+ 			ud_poll_locked();
+ 			trigger = ud.want_panic;
+ 			ud.want_panic = false;
++			fastboot = ud.want_fastboot && ud.fastboot_armed;
++			ud.want_fastboot = false;
+ 			ud_leave(irq);
+ 		}
+ 		/* Panic only after releasing the transport and acknowledging events. */
+ 		if (trigger) panic("kebab usb console test");
++		/* Bootloader fastboot is entered through the PMIC reset reason armed at boot.
++		 * Use the panic path: it is the reset path observed to work on this port, while
++		 * the plain PEHaltRestart call returned without resetting the phone. */
++		if (fastboot) panic("KEBAB FASTBOOT!");
+ 		ud_sleep_ms(1);
+ 	}
+ }
+@@ -1411,6 +1458,134 @@
+ 	}
+ }
+ 
++
++/*
++ * OnePlus 8T / PM8150 PON reset reason.  Read from the SPMI PMIC arbiter
++ * (version 5) and write the one-byte "soft spare" register the bootloader
++ * reads on the next hard reset.  The encoded reason is reason << 1 under
++ * mask 0xfe; ABL's FASTBOOT_MODE is 2.  This is the same mechanism the
++ * OnePlus 8 port uses for "reboot bootloader".
++ */
++#define KEBAB_SPMI_CORE_PA      0x0c440000UL
++#define KEBAB_SPMI_CORE_SIZE    0x1100UL
++#define KEBAB_SPMI_CNFG_PA      0x0c40a000UL
++#define KEBAB_SPMI_CNFG_SIZE    0x1000UL
++#define KEBAB_SPMI_OBS_PA       0x0e600000UL
++#define KEBAB_SPMI_OBS_SIZE     0x10000UL
++#define KEBAB_SPMI_CHN_PA       0x0c600000UL
++#define KEBAB_SPMI_CHN_SIZE     0x1000UL
++#define KEBAB_SPMI_MAX_CHANNELS 512
++#define KEBAB_SPMI_PON_ID       0x0008u
++#define KEBAB_SPMI_PON_SPARE    0x8fu
++#define KEBAB_SPMI_PON_CTL      0x5au
++#define KEBAB_SPMI_PON_CTL2     0x5bu
++#define KEBAB_SPMI_STATUS       0x08u
++#define KEBAB_SPMI_CMD          0x00u
++#define KEBAB_SPMI_WDATA        0x10u
++#define KEBAB_SPMI_RDATA        0x18u
++
++static bool
++kebab_spmi_wait(volatile uint32_t *channel)
++{
++	for (unsigned i = 0; i < 2000; i++) {
++		uint32_t status = channel[KEBAB_SPMI_STATUS / 4];
++		if (status & 1u) {
++			return (status & 0xeu) == 0;
++		}
++		kebab_usb_delay(1);
++	}
++	return false;
++}
++
++static bool
++kebab_spmi_read(volatile uint32_t *observer, uint8_t reg, uint8_t *value)
++{
++	observer[KEBAB_SPMI_CMD / 4] = (1u << 27) | ((uint32_t)reg << 4);
++	if (!kebab_spmi_wait(observer)) return false;
++	*value = (uint8_t)(observer[KEBAB_SPMI_RDATA / 4] & 0xffu);
++	return true;
++}
++
++static bool
++kebab_spmi_write(volatile uint32_t *channel, uint8_t reg, uint8_t value)
++{
++	channel[KEBAB_SPMI_WDATA / 4] = value;
++	channel[KEBAB_SPMI_CMD / 4] = (uint32_t)reg << 4;
++	return kebab_spmi_wait(channel);
++}
++
++static int
++kebab_spmi_find(volatile uint32_t *core, volatile uint32_t *cnfg, uint32_t id)
++{
++	if ((core[0] >> 28) != 5) return -1;
++	for (unsigned n = 0; n < KEBAB_SPMI_MAX_CHANNELS; n++) {
++		uint32_t map = core[(0x900 + 4 * n) / 4];
++		if (!map || ((map >> 8) & 0xfff) != id) continue;
++		if ((cnfg[(0x700 + 4 * n) / 4] & 7u) == 0) return (int)n;
++	}
++	return -1;
++}
++
++static void
++kebab_usb_arm_fastboot(void)
++{
++	volatile uint32_t *core = (volatile uint32_t *)ml_io_map(KEBAB_SPMI_CORE_PA, KEBAB_SPMI_CORE_SIZE);
++	volatile uint32_t *cnfg = (volatile uint32_t *)ml_io_map(KEBAB_SPMI_CNFG_PA, KEBAB_SPMI_CNFG_SIZE);
++	volatile uint32_t *obs = (volatile uint32_t *)ml_io_map(KEBAB_SPMI_OBS_PA, KEBAB_SPMI_OBS_SIZE);
++	volatile uint32_t *chn = 0;
++	volatile uint32_t *observer;
++	uint8_t spare = 0, ctl = 0, ctl2 = 0, ctl2off;
++	int channel;
++
++	if (!core || !cnfg || !obs) {
++		printf("KEBAB FASTBOOT: cannot map SPMI arbiter\n");
++		return;
++	}
++	channel = kebab_spmi_find(core, cnfg, KEBAB_SPMI_PON_ID);
++	if (channel < 0) {
++		printf("KEBAB FASTBOOT: no writable PON channel in SPMI\n");
++		return;
++	}
++	chn = (volatile uint32_t *)ml_io_map(KEBAB_SPMI_CHN_PA + 0x10000UL * (uint32_t)channel, KEBAB_SPMI_CHN_SIZE);
++	observer = obs + 0x80u * (uint32_t)channel / 4u;
++	if (!chn) {
++		printf("KEBAB FASTBOOT: cannot map PON channel %d\n", channel);
++		return;
++	}
++	if (!kebab_spmi_read(observer, KEBAB_SPMI_PON_SPARE, &spare)) {
++		printf("KEBAB FASTBOOT: cannot read PON soft spare\n");
++		return;
++	}
++	/* FASTBOOT_MODE=2, encoded as 2 << 1 under mask 0xfe. */
++	uint8_t want = (uint8_t)((spare & (uint8_t)~0xfeu) | 0x04u);
++	if (!kebab_spmi_write(chn, KEBAB_SPMI_PON_SPARE, want) ||
++	    !kebab_spmi_read(observer, KEBAB_SPMI_PON_SPARE, &spare) || spare != want) {
++		printf("KEBAB FASTBOOT: PON soft spare write failed (now 0x%02x)\n", spare);
++		return;
++	}
++	/* Hard reset type: PS_HOLD_RST_CTL[3:0]=7, enable in CTL2[7]. */
++	if (!kebab_spmi_read(observer, KEBAB_SPMI_PON_CTL2, &ctl2) ||
++	    !kebab_spmi_read(observer, KEBAB_SPMI_PON_CTL, &ctl)) {
++		printf("KEBAB FASTBOOT: cannot read PS_HOLD reset controls\n");
++		return;
++	}
++	ctl2off = (uint8_t)(ctl2 & (uint8_t)~0x80u);
++	if (!kebab_spmi_write(chn, KEBAB_SPMI_PON_CTL2, ctl2off)) {
++		printf("KEBAB FASTBOOT: PS_HOLD disable write failed\n");
++		return;
++	}
++	kebab_usb_delay(500);
++	ctl = (uint8_t)((ctl & (uint8_t)~0x0fu) | 0x07u);
++	ctl2off |= 0x80u;
++	if (!kebab_spmi_write(chn, KEBAB_SPMI_PON_CTL, ctl) ||
++	    !kebab_spmi_write(chn, KEBAB_SPMI_PON_CTL2, ctl2off)) {
++		printf("KEBAB FASTBOOT: PS_HOLD hard-reset write failed\n");
++		return;
++	}
++	ud.fastboot_armed = true;
++	printf("KEBAB FASTBOOT: armed (PON spare 0x%02x, PS_HOLD hard reset, channel %d)\n", spare, channel);
++}
++
+ /* ------------------------------------------------------------------ start */
+ 
+ void
+@@ -1419,6 +1594,10 @@
+ 	uint32_t enabled = 0;
+ 	thread_t thread;
+ 
++	/* XNU has no platform reset hook on this board: panic and PEHaltRestart
++	 * otherwise print "MACH Reboot" and stop without resetting.  Use PSCI. */
++	if (!PE_halt_restart) PE_halt_restart = kebab_halt_restart;
++
+ 	/*
+ 	 * Called early from kernel_bootstrap when KDP over this port is requested,
+ 	 * and again from bsd_init for the ordinary console.  Only the first caller
+@@ -1431,6 +1610,12 @@
+ 	if (!PE_parse_boot_argn("kebabusb", &enabled, sizeof(enabled)) || enabled == 0) {
+ 		return;
+ 	}
++	{
++		uint32_t fastboot = 0;
++		if (PE_parse_boot_argn("kebabfastboot", &fastboot, sizeof(fastboot)) && fastboot) {
++			kebab_usb_arm_fastboot();
++		}
++	}
+ 	ud.start_attempted = true;
+ 	{
+ 		uint32_t hook = 0;

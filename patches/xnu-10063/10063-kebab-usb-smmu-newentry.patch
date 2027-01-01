@@ -1,0 +1,55 @@
+--- a/bsd/dev/kebab_usb_smmu.c
++++ b/bsd/dev/kebab_usb_smmu.c
+@@ -89,6 +89,7 @@
+ {
+   QUSB_U32 id0, id1, id2, cr0, smr, s2cr, i, shift, bits, mask, id;
+   QUSB_U32 streams, banks, pages, matches = 0;
++  QUSB_U32 invalid_slot = 0xffffffffU, invalid_s2cr = 0;
+   unsigned char used[128];
+   QUSB_BYPASS_LEASE plan;
+ 
+@@ -123,7 +124,14 @@
+   /* Exactly one private match for our SID; any other state is left untouched. */
+   for (i = 0; i < streams; ++i) {
+     if (!read32(cookie, QUSB_SMMU_BASE + 0x800u + 4u * i, &smr)) return QusbReadFailed;
+-    if (!(smr & 0x80000000u)) continue;
++    if (!(smr & 0x80000000u)) {
++      if (invalid_slot == 0xffffffffU) {
++        if (!read32(cookie, QUSB_SMMU_BASE + 0xc00u + 4u * i, &invalid_s2cr))
++          return QusbReadFailed;
++        invalid_slot = i;
++      }
++      continue;
++    }
+     mask = (smr >> 16) & 0x7fffu;
+     id = smr & 0x7fffu;
+     if ((QUSB_STREAM_ID & ~mask) != (id & ~mask)) continue;
+@@ -135,8 +143,17 @@
+     plan.original_smr = smr;
+     plan.original_s2cr = s2cr;
+   }
+-  if (plan.slot == 0xffffffffU) return QusbNoExplicitStream;
+-  if (((plan.original_s2cr >> 16) & 3u) == 1u) {
++  if (plan.slot == 0xffffffffU) {
++    /* No firmware entry for USB0's SID.  USFCFG=1 makes an unmatched stream
++     * fault, so take the first invalid SMR slot and install one.  The SMR's
++     * valid bit is written last by QcomUsbBypassEnter. */
++    if (invalid_slot == 0xffffffffU) return QusbNoExplicitStream;
++    plan.slot = invalid_slot;
++    plan.original_smr = 0;
++    plan.original_s2cr = invalid_s2cr;
++  }
++  if ((plan.original_smr & 0x80000000u) &&
++      ((plan.original_s2cr >> 16) & 3u) == 1u) {
+     /* This firmware never reports BYPASS as BYPASS, so treat it as done only
+      * when the entry really holds type 1 (other implementations). */
+     *lease = plan;
+@@ -175,6 +192,8 @@
+   if (plan.saved_cba2r != 1u) plan.changed |= 4u;
+   if ((plan.original_s2cr & 0xffu) != plan.bank || ((plan.original_s2cr >> 16) & 3u) != 0u)
+     plan.changed |= 8u;
++  if (!(plan.original_smr & 0x80000000u))
++    plan.changed |= 8u;   /* force the path that writes S2CR then SMR */
+   plan.active = plan.changed ? 1u : 0u;
+   plan.phase = plan.active ? 1u : 0u;   /* commit phase until Restore */
+   *lease = plan;

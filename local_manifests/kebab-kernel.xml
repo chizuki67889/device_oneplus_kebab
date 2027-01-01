@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
+<!-- Additive local manifest for the OnePlus 8T (kebab) YouNiXNU kernel port.
+     The new device repository is declared here once it is published under
+     YouNiXNU; the legacy kebab/SoC/UEFI repositories and the XNU 10063
+     reference set are pinned to the revisions used by this port. -->
+<manifest>
+  <remote name="chizuki" fetch="https://github.com/chizuki67889" />
+  <remote name="apple-oss" fetch="https://github.com/apple-oss-distributions" />
+  <remote name="onlya" fetch="https://github.com/ONLYA" />
+  <remote name="unixnu" fetch="https://github.com/UniXNU" />
+
+  <project name="device_oneplus_kebab" path="device/oneplus/kebab" remote="younixnu"
+      revision="main" />
+
+  <project name="UniXNU-kebab" path="external/unixnu-kebab" remote="chizuki"
+      revision="a521d66f3bd7d9ce161fe38189bffc1132593551" />
+  <project name="UniXNU-sm8250-common" path="hardware/qcom/sm8250" remote="chizuki"
+      revision="023fa07ae5e7a4714db93a134dbec511531ee44d" />
+  <project name="uefi-kebab" path="external/uefi-kebab" remote="chizuki"
+      revision="09f91d4d81095472bf746e042815f57928845538" />
+
+  <project name="xnu" path="external/refer/xnu" remote="apple-oss"
+      revision="d8b80295118ef25ac3a784134bcf95cd8e88109f"
+      upstream="refs/tags/xnu-10063.141.1" clone-depth="1" />
+  <project name="AvailabilityVersions" path="external/refer/AvailabilityVersions" remote="apple-oss"
+      revision="933f9360f1b70dfbda5548386a3d65e0358b4f7d" />
+  <project name="libplatform" path="external/refer/libplatform" remote="apple-oss"
+      revision="a00a4cc36da2110578bcf3b8eeeeb93dcc7f4e11" />
+  <project name="libdispatch" path="external/refer/libdispatch" remote="apple-oss"
+      revision="30fe6a7d945340ce69cef121132f049e810089a5" />
+  <project name="libpthread" path="external/refer/libpthread" remote="apple-oss"
+      revision="c0e60fb5ecfc54cf379c261d3f9572cc22ded891" />
+  <project name="IOStorageFamily" path="external/refer/IOStorageFamily" remote="apple-oss"
+      revision="e45fbe30a7879e0b16e26dddb78538f1b00e0bff" />
+  <project name="corecrypto-2023" path="external/refer/corecrypto-2023" remote="onlya"
+      revision="11fba65b12d8830630e248dfa8344caf8b065f26" />
+
+  <project name="ArmCpu" path="external/drivers/ArmCpu" remote="unixnu"
+      revision="3c8744fc103254033712706f8c45d31d4e386a72" />
+  <project name="ArmDTPlatform" path="external/drivers/ArmDTPlatform" remote="unixnu"
+      revision="8491e9868afb0571385a875a9c1a4cb3f0dadd18" />
+  <project name="SoftwareAES" path="external/drivers/SoftwareAES" remote="unixnu"
+      revision="f0a748968973a1eb865d431e358cf1be902dbb11" />
+  <project name="AppleKeyStoreState" path="external/drivers/AppleKeyStoreState" remote="unixnu"
+      revision="25b0619fcd700be9e3d0289c7a6b7404a6f69df5" />
+  <project name="RamBlock" path="external/drivers/RamBlock" remote="unixnu"
+      revision="847e7207056bd9d2b93543b43cc272fdf6ebf57d" />
+  <project name="GopFramebuffer" path="external/drivers/GopFramebuffer" remote="unixnu"
+      revision="9c23b508716d5aef18e2cbc319fcb7c8c1e00444" />
+  <project name="DarwinBoot" path="external/drivers/DarwinBoot" remote="unixnu"
+      revision="e27fa7b0708023282b7bc9850e2b913efe96b51c" />
+  <project name="XnuPrelink" path="external/kits/XnuPrelink" remote="unixnu"
+      revision="0ac4483f0ae82dda136c6fb831e43ddeb7924c30" />
+  <project name="VerifiedRoot" path="external/kits/VerifiedRoot" remote="unixnu"
+      revision="974f043d0c71ba2e60331483a41c6c6d35274ee3" />
+</manifest>

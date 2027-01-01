@@ -1,0 +1,82 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -76,6 +76,7 @@
+ 
+ #define GCTL            0xc110
+ #define GHWPARAMS0      0xc140
++#define GHWPARAMS3      0xc14c
+ #define GHWPARAMS7      0xc15c
+ #define GUSB2PHYCFG0    0xc200
+ #define GEVTEN          0xc114
+@@ -385,7 +386,7 @@
+ 	dwc_wr(DEPCMDPAR1(ep), p1);
+ 	dwc_wr(DEPCMDPAR2(ep), p2);
+ 	dwc_wr(DEPCMD(ep), cmd | DEPCMD_CMDACT);
+-	for (unsigned i = 0; i < 10000; i++) {
++	for (unsigned i = 0; i < 100000; i++) {
+ 		uint32_t v = dwc_rd(DEPCMD(ep));
+ 		if (!(v & DEPCMD_CMDACT)) {
+ 			uint32_t status = (v >> 12) & 15;
+@@ -1336,7 +1337,11 @@
+ 	uint32_t cr0 = *(volatile uint32_t *)(smmu + SMMU_CR0);
+ 	uint32_t idr0 = *(volatile uint32_t *)(smmu + SMMU_IDR0);
+ 	uint32_t idr1 = *(volatile uint32_t *)(smmu + SMMU_IDR1);
+-	printf("KEBAB USB: SMMU CR0 0x%08x IDR0 0x%08x IDR1 0x%08x\n", cr0, idr0, idr1);
++	uint32_t gfsr = *(volatile uint32_t *)(smmu + 0x48);
++	uint32_t gfsynr0 = *(volatile uint32_t *)(smmu + 0x50);
++	uint32_t gfsynr1 = *(volatile uint32_t *)(smmu + 0x54);
++	printf("KEBAB USB: SMMU CR0 0x%08x IDR0 0x%08x IDR1 0x%08x GFSR 0x%08x GFSYNR0 0x%08x GFSYNR1 0x%08x\n",
++	    cr0, idr0, idr1, gfsr, gfsynr0, gfsynr1);
+ 	printf("KEBAB USB: SMMU clientpd %u usfcfg %u numsmrg %u\n",
+ 	    cr0 & 1u, (cr0 >> 10) & 1u, idr0 & 0xffu);
+ 	/* only the first handful: enough to see whether stream 0 is covered */
+@@ -1492,18 +1497,31 @@
+ 		printf("KEBAB USB: DEPSTARTCFG failed\n");
+ 		return;
+ 	}
++	{
++		uint32_t hw3 = dwc_rd(GHWPARAMS3);
++		uint32_t total_eps = (hw3 >> 12) & 0x3f;
++		printf("KEBAB USB: GHWPARAMS3 0x%08x total_eps %u\n", hw3, total_eps);
++		if (!total_eps || total_eps > 32) {
++			printf("KEBAB USB: invalid endpoint count\n");
++			return;
++		}
++		for (unsigned ep = 0; ep < total_eps; ep++) {
++			if (ud_epcmd(ep, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
++				printf("KEBAB USB: step 1 resource ep%u failed\n", ep);
++				return;
++			}
++		}
++		printf("KEBAB USB: step 1 resources assigned %u\n", total_eps);
++	}
+ 	printf("KEBAB USB: step 2 ep0 out cfg\n");
+ 	if (ud_epcmd(EP0_OUT, DEPCMD_SETEPCONFIG, DEPCFG_PARAM0(EP_TYPE_CONTROL, 64, 0),
+ 	    DEPCFG_PARAM1(EP0_OUT), 0)) {
+ 		printf("KEBAB USB: step 2 failed\n");
+ 		ud_bus_error_report("step 2");
++		ud_smmu_report();
+ 		return;
+ 	}
+-	printf("KEBAB USB: step 3 ep0 out resources\n");
+-	if (ud_epcmd(EP0_OUT, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
+-		printf("KEBAB USB: step 3 failed\n");
+-		return;
+-	}
++	printf("KEBAB USB: step 3 ep0 out resources (already assigned)\n");
+ 	printf("KEBAB USB: step 4 ep0 in cfg\n");
+ 	if (ud_epcmd(EP0_IN, DEPCMD_SETEPCONFIG, DEPCFG_PARAM0(EP_TYPE_CONTROL, 64, 0),
+ 	    DEPCFG_PARAM1(EP0_IN), 0)) {
+@@ -1511,11 +1529,7 @@
+ 		return;
+ 	}
+ 	ud_smmu_report();
+-	printf("KEBAB USB: step 5 ep0 in resources\n");
+-	if (ud_epcmd(EP0_IN, DEPCMD_SETTRANSFRESOURCE, 1, 0, 0)) {
+-		printf("KEBAB USB: step 5 failed\n");
+-		return;
+-	}
++	printf("KEBAB USB: step 5 ep0 in resources (already assigned)\n");
+ 	dwc_wr(DALEPENA, (1u << EP0_OUT) | (1u << EP0_IN));
+ 	printf("KEBAB USB: step 6 endpoints enabled\n");
+ 

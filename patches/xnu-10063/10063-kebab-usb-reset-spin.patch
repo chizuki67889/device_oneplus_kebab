@@ -1,0 +1,51 @@
+--- a/bsd/dev/kebab_usb_prepare.c
++++ b/bsd/dev/kebab_usb_prepare.c
+@@ -211,25 +211,33 @@
+ {
+     uint32_t value;
+ 
++    printf("KEBAB USB: reset prim assert\n");
+     if (!prep_write(c, QUD_GCC_BASE + QUD_GCC_BCR_OFFSET, 1u)) {
+         return QPREP_DEADLINE;
+     }
+     prep_delay(c, 1000);
++    printf("KEBAB USB: reset prim release\n");
+     if (!prep_write(c, QUD_GCC_BASE + QUD_GCC_BCR_OFFSET, 0u)) {
+         return QPREP_DEADLINE;
+     }
+     prep_delay(c, 1000);
++    printf("KEBAB USB: reset prim done\n");
+     /* The PHY's own resets do not self-clear either. */
+     if (QUD_GCC_AHB2PHY_BCR_OFFSET) {
++        printf("KEBAB USB: reset ahb assert\n");
+         if (!prep_write(c, QUD_GCC_BASE + QUD_GCC_AHB2PHY_BCR_OFFSET, 1u)) return QPREP_DEADLINE;
+         prep_delay(c, 1000);
++        printf("KEBAB USB: reset ahb release\n");
+         if (!prep_write(c, QUD_GCC_BASE + QUD_GCC_AHB2PHY_BCR_OFFSET, 0u)) return QPREP_DEADLINE;
+     }
+     if (QUD_GCC_QUSB2PHY_BCR_OFFSET) {
++        printf("KEBAB USB: reset qusb assert\n");
+         if (!prep_write(c, QUD_GCC_BASE + QUD_GCC_QUSB2PHY_BCR_OFFSET, 1u)) return QPREP_DEADLINE;
+         prep_delay(c, 1000);
++        printf("KEBAB USB: reset qusb release\n");
+         if (!prep_write(c, QUD_GCC_BASE + QUD_GCC_QUSB2PHY_BCR_OFFSET, 0u)) return QPREP_DEADLINE;
+     }
++    printf("KEBAB USB: reset readback\n");
+     if (!prep_read(c, QUD_GCC_BASE + QUD_GCC_BCR_OFFSET, &value)) {
+         return QPREP_DEADLINE;
+     }
+@@ -506,9 +514,13 @@
+ static void
+ kebab_prep_delay_us(void *cookie, uint32_t usec)
+ {
++    uint64_t abstime;
+     (void)cookie;
+     if (usec) {
+-        delay((int)usec);
++        /* delay() can block this bsd_init thread before the timer wakeup path
++         * is usable; the prepare waits are only a few milliseconds, so spin. */
++        clock_interval_to_absolutetime_interval(usec, 1000, &abstime);
++        machine_delay_until(abstime, mach_absolute_time() + abstime);
+     }
+ }
+ 

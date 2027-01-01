@@ -1,0 +1,154 @@
+--- a/bsd/dev/kebab_usb_prepare.h
++++ b/bsd/dev/kebab_usb_prepare.h
+@@ -36,7 +36,8 @@
+ #define QUD_GCC_AHB2PHY_BCR_OFFSET  0x6a000u
+ 
+ #define QUD_QSCRATCH_HS_PHY_CTRL_OFFSET 0xf8810u
+-#define QUD_QSCRATCH_VBUS_MASK       (1u << 20)
++#define QUD_QSCRATCH_GENERAL_CFG_OFFSET 0xf8808u
++#define QUD_QSCRATCH_VBUS_MASK       ((1u << 20) | (1u << 28))
+ 
+ /* OnePlus 8 Pro / SM8250 candidate; check these on the 8T PHY. */
+ #define QUD_PHY_OVERRIDE_X0_VALUE   0x67u
+--- a/bsd/dev/kebab_usb_prepare.c
++++ b/bsd/dev/kebab_usb_prepare.c
+@@ -45,6 +45,9 @@
+ #define GCTL_CORESOFTRESET  (1u << 11)
+ #define GCTL_PRTCAP_DEVICE  (2u << 12)
+ #define GCTL_DSBLCLKGTNG    (1u << 0)
++#define QSCRATCH_PIPE_UTMI_CLK_SEL   (1u << 0)
++#define QSCRATCH_PIPE3_PHYSTATUS_SW  (1u << 3)
++#define QSCRATCH_PIPE_UTMI_CLK_DIS   (1u << 8)
+ #define GSTS_CURMOD         0x3u
+ #define GSTS_CURMOD_DEVICE  0u   /* 0 = device, 1 = host, 2 = DRD */
+ #define GUSB2PHYCFG_PHYSOFTRST (1u << 31)
+@@ -265,6 +268,7 @@
+ prep_phy(struct prep *c)
+ {
+     uint32_t value;
++    uint32_t hs_val, gcfg_before, gcfg_after;
+ 
+     if (!prep_mask(c, QUD_PHY_BASE + PHY_CFG0, 1u << 1, 1u << 1)) return QPREP_DEADLINE;
+     if (!prep_mask(c, QUD_PHY_BASE + PHY_UTMI_CTRL5, 1u << 1, 1u << 1)) return QPREP_DEADLINE;
+@@ -307,6 +311,22 @@
+     /* The core's QSCRATCH VBUS bit is a second, independent assertion. */
+     if (!prep_mask(c, QUD_DWC3_BASE + QUD_QSCRATCH_HS_PHY_CTRL_OFFSET,
+                    QUD_QSCRATCH_VBUS_MASK, QUD_QSCRATCH_VBUS_MASK)) return QPREP_DEADLINE;
++    if (!prep_read(c, QUD_DWC3_BASE + QUD_QSCRATCH_HS_PHY_CTRL_OFFSET, &hs_val)) return QPREP_DEADLINE;
++    if (!prep_read(c, QUD_DWC3_BASE + QUD_QSCRATCH_GENERAL_CFG_OFFSET, &gcfg_before)) return QPREP_DEADLINE;
++    /* SM8250 dwc3_qcom_select_utmi_clk(): switch the PIPE clock to UTMI. */
++    if (!prep_mask(c, QUD_DWC3_BASE + QUD_QSCRATCH_GENERAL_CFG_OFFSET,
++                   QSCRATCH_PIPE_UTMI_CLK_DIS, QSCRATCH_PIPE_UTMI_CLK_DIS)) return QPREP_DEADLINE;
++    prep_delay(c, 100);
++    if (!prep_mask(c, QUD_DWC3_BASE + QUD_QSCRATCH_GENERAL_CFG_OFFSET,
++                   QSCRATCH_PIPE_UTMI_CLK_SEL | QSCRATCH_PIPE3_PHYSTATUS_SW,
++                   QSCRATCH_PIPE_UTMI_CLK_SEL | QSCRATCH_PIPE3_PHYSTATUS_SW)) return QPREP_DEADLINE;
++    prep_delay(c, 100);
++    if (!prep_mask(c, QUD_DWC3_BASE + QUD_QSCRATCH_GENERAL_CFG_OFFSET,
++                   QSCRATCH_PIPE_UTMI_CLK_DIS, 0u)) return QPREP_DEADLINE;
++    prep_delay(c, 100);
++    if (!prep_read(c, QUD_DWC3_BASE + QUD_QSCRATCH_GENERAL_CFG_OFFSET, &gcfg_after)) return QPREP_DEADLINE;
++    printf("KEBAB USB: QSCRATCH hs=0x%08x general_cfg 0x%08x -> 0x%08x\n",
++           hs_val, gcfg_before, gcfg_after);
+     return QPREP_OK;
+ }
+ 
+@@ -353,8 +373,9 @@
+     result = prep_core_reset(c);
+     if (result != QPREP_OK) return result;
+ 
+-    if (!prep_write(c, QUD_DWC3_BASE + DWC3_GCTL,
+-                    GCTL_PRTCAP_DEVICE | GCTL_DSBLCLKGTNG)) return QPREP_DEADLINE;
++    if (!prep_mask(c, QUD_DWC3_BASE + DWC3_GCTL,
++                   (3u << 12) | (1u << 1) | GCTL_DSBLCLKGTNG,
++                   GCTL_PRTCAP_DEVICE | GCTL_DSBLCLKGTNG)) return QPREP_DEADLINE;
+     for (i = 0; i < CORE_MODE_SETTLE_STEPS; ++i) {
+         prep_delay(c, CORE_MODE_SETTLE_STEP_US);
+     }
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -402,7 +402,7 @@
+ ud_epcmd(unsigned ep, uint32_t cmd, uint32_t p0, uint32_t p1, uint32_t p2)
+ {
+ 	const uint32_t suspend = (1u << 6) | (1u << 8); /* SUSPHY | ENBLSLPM */
+-	uint32_t phy;
++	uint32_t phy, phy_after;
+ 
+ 	if (ud.failed || ud.dead) return -3;
+ 	uint64_t cmd_start = mach_absolute_time();
+@@ -410,7 +410,12 @@
+ 	 * Linux and QcomXnuUsbDebug clear them around every endpoint command,
+ 	 * not only before the core reset. */
+ 	phy = dwc_rd(GUSB2PHYCFG0);
+-	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy & ~suspend);
++	phy_after = phy;
++	if (phy & suspend) {
++		dwc_wr(GUSB2PHYCFG0, phy & ~suspend);
++		phy_after = dwc_rd(GUSB2PHYCFG0);
++		kebab_usb_delay(1000);
++	}
+ 	dwc_wr(DEPCMDPAR0(ep), p0);
+ 	dwc_wr(DEPCMDPAR1(ep), p1);
+ 	dwc_wr(DEPCMDPAR2(ep), p2);
+@@ -419,22 +424,6 @@
+ 		uint32_t v = dwc_rd(DEPCMD(ep));
+ 		if (!(v & DEPCMD_CMDACT)) {
+ 			uint32_t status = (v >> 12) & 15;
+-			if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
+-			if (status) {
+-				printf("KEBAB USB: ep%u cmd %u failed status %u DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x\n",
+-				    ep, cmd, status, v, phy);
+-			}
+-			return status ? -(int)(16 + status) : 0;
+-		}
+-		kebab_usb_delay(1);
+-	}
+-	if (phy & suspend) dwc_wr(GUSB2PHYCFG0, phy);
+-	/* Some DWC3/DWC31 revisions complete the command only on the write that
+-	 * restores the PHY config. Check once more before declaring failure. */
+-	for (unsigned i = 0; i < 1000; i++) {
+-		uint32_t v = dwc_rd(DEPCMD(ep));
+-		if (!(v & DEPCMD_CMDACT)) {
+-			uint32_t status = (v >> 12) & 15;
+ 			if (status) {
+ 				printf("KEBAB USB: ep%u cmd %u failed status %u DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x\n",
+ 				    ep, cmd, status, v, phy);
+@@ -444,8 +433,8 @@
+ 		kebab_usb_delay(1);
+ 	}
+ 	/* Command outcome is unknown: retain DMA ownership until a core fence. */
+-	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x ticks %llu\n",
+-	    ep, cmd, dwc_rd(DEPCMD(ep)), phy,
++	printf("KEBAB USB: ep%u cmd %u timeout DEPCMD 0x%08x GUSB2PHYCFG0 0x%08x after-clear 0x%08x ticks %llu\n",
++	    ep, cmd, dwc_rd(DEPCMD(ep)), phy, phy_after,
+ 	    (unsigned long long)(mach_absolute_time() - cmd_start));
+ 	ud.failed = true;
+ 	kebab_usb_ep0_note(ud.ep0_req, NOTE_FAULT, 1);
+@@ -1498,7 +1487,7 @@
+ 		return;
+ 	}
+ 	printf("KEBAB USB: core reset\n");
+-	dwc_wr(DCTL, DCTL_CSFTRST);
++	dwc_wr(DCTL, dwc_rd(DCTL) | DCTL_CSFTRST);
+ 	for (i = 0; i < 500 && (dwc_rd(DCTL) & DCTL_CSFTRST); i++) {
+ 		kebab_usb_delay(1000);
+ 	}
+@@ -1511,6 +1500,18 @@
+ 		return;
+ 	}
+ 
++	{
++		const uint32_t suspend = (1u << 6) | (1u << 8);
++		uint32_t phy_before = dwc_rd(GUSB2PHYCFG0);
++		if (phy_before & suspend) {
++			dwc_wr(GUSB2PHYCFG0, phy_before & ~suspend);
++			kebab_usb_delay(1000);
++		}
++		uint32_t phy_after = dwc_rd(GUSB2PHYCFG0);
++		printf("KEBAB USB: post-reset GUSB2PHYCFG0 0x%08x -> 0x%08x\n",
++		    phy_before, phy_after);
++	}
++
+ 	/*
+ 	 * A previous USB owner (ABL/fastboot) can leave DEVTEN, DALEPENA and
+ 	 * other interrupters with unacknowledged events. Halt precedes

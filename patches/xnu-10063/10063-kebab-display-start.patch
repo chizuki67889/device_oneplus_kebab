@@ -1,0 +1,14 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1326,6 +1326,11 @@
+ 	printf("KEBAB: IOKitBSDInit enter\n");
+ 	kern_return_t kebab_ret = IOKitBSDInit();
+ 	printf("KEBAB: IOKitBSDInit returned %d\n", (int)kebab_ret);
++#if (DEVELOPMENT || DEBUG) && defined(XNU_NATIVE_LEGACY_DISPLAY) && XNU_NATIVE_LEGACY_DISPLAY
++	/* The original IOMobileGraphicsFamily personality needs the genuine IOBSD resource. */
++	extern void native_legacy_display_late_probe(void);
++	native_legacy_display_late_probe();
++#endif
+ 	printf("KEBAB: mark111\n");
+ 	return kebab_ret;
+ }

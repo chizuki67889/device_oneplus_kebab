@@ -1,0 +1,11 @@
+--- a/bsd/dev/kebab_usb_prepare.c
++++ b/bsd/dev/kebab_usb_prepare.c
+@@ -511,6 +511,8 @@
+     return 0;
+ }
+ 
++extern void machine_delay_until(uint64_t interval, uint64_t deadline);
++
+ static void
+ kebab_prep_delay_us(void *cookie, uint32_t usec)
+ {

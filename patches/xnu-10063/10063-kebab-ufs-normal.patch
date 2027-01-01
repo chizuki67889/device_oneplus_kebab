@@ -1,0 +1,59 @@
+--- a/bsd/dev/kebab_ufs.c
++++ b/bsd/dev/kebab_ufs.c
+@@ -183,6 +183,7 @@
+ static int kebab_233a;
+ static int kebab_234a;
+ static int kebab_237a;
++static int kebab_utmrl;      /* 0 = do not program the task-management list base */
+ static int kebab_238a;      /* 238-A: skip the serdes ready read */      /* 237-A: skip the post-calibration CFG1 clear */      /* 234-A: issue UIC DME_LINKSTARTUP before ringing */
+ 
+ static int firmware_win;   /* DMA window reserved by firmware (device mapping) */      /* 233-A: use the firmware-reserved low DMA window */      /* 232-B: valid UTRD, invalid UPIU type */      /* 232-A: stop the UTRL list before ringing */      /* 231-S: ring exactly one TUR after all checks pass */                 /* 1 = snapshot only, never ring */
+@@ -467,7 +468,6 @@
+ 			return EIO;
+ 		}
+ 		printf("KEBAB UFS: MARK_225_MODE %d DW0 0x%08x\n", kebab_225_mode, utrd->dw0);
+-		mode = 0;               /* keep the 224 branches below out of the way */
+ 		kebab_224_have = TRUE;  /* reuse the path that does not call the dump */
+ 	} else if (!kebab_224_have) {
+ 		printf("KEBAB UFS: MARK_224_DEFAULT no kebab224mode, dump only\n");
+@@ -2126,6 +2126,10 @@
+ 		unsigned int col = 0;
+ 		uint64_t pos = 0;
+ 		uint64_t print_from = (total > 60000) ? total - 60000 : 0;
++		int fwlogfull = 0;
++		if (PE_parse_boot_argn("kebabfwlogfull", &fwlogfull, sizeof(fwlogfull)) && fwlogfull) {
++			print_from = 0;
++		}
+ 		for (uint64_t i = 0; i < total; i++) {
+ 			char c = (char)data[i % data_size];
+ 			if (c == '\r') {
+@@ -2872,7 +2876,21 @@
+ 					kebab_234a = 1;
+ 				}
+ 			}
++			{
++				int u = 0;
++				if (PE_parse_boot_argn("kebabutmrl", &u, sizeof(u)) && u != 0) {
++					kebab_utmrl = 1;
++				}
++			}
+ 		}
++	/*
++	 * Production default: without diagnostic boot args, take the normal UTRL path
++	 * with the task-management list stopped, as the working reference driver does.
++	 */
++	if (!kebab_224_have && !kebab_225_have && !kebab_226d) {
++		kebab_225_mode = 2;
++		kebab_225_have = TRUE;
++	}
+ 	{
+ 		int cold = 0;
+ 		if (PE_parse_boot_argn("kebabcold", &cold, sizeof(cold)) && cold != 0) {
+@@ -2883,7 +2901,6 @@
+ 			int ring = 0;
+ 			boolean_t bad = FALSE;
+ 			if (!kebab_225_have || kebab_225_mode != 2) bad = TRUE;
+-			if (!kebab_226d) bad = TRUE;
+ 			if (PE_parse_boot_argn("kebabring", &ring, sizeof(ring)) && ring) bad = TRUE;
+ 			if (bad) {
+ 				printf("KEBAB UFS: MARK_226_BADARGS mode=%d d=%d ring=%d\n",

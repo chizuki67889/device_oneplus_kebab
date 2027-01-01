@@ -1,0 +1,18 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -1555,13 +1555,13 @@
+ 		printf("KEBAB USB: GHWPARAMS0 0x%08x GHWPARAMS7 0x%08x -> NumP %u\n",
+ 		    hw0, hw7, nump);
+ 	}
+-	dwc_wr(DEVTEN, DEVTEN_DEVICE);
+-
+ 	dwc_wr(GEVNTADRLO, (uint32_t)ud.evt_pa);
+ 	dwc_wr(GEVNTADRHI, (uint32_t)(ud.evt_pa >> 32));
+ 	dwc_wr(GEVNTSIZ, (1u << 31) | UD_EVT_SIZE);      /* bit 31 masks the interrupt */
+ 	dwc_wr(GEVNTCOUNT, dwc_rd(GEVNTCOUNT) & 0xffff);
+ 	ud.evt_pos = 0;
++	/* Enable device events only after the event DMA address is valid. */
++	dwc_wr(DEVTEN, DEVTEN_DEVICE);
+ 	printf("KEBAB USB: event buffer at 0x%llx\n", (unsigned long long)ud.evt_pa);
+ 	ud_smmu_report();
+ 

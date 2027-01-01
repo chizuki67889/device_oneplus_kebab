@@ -1,0 +1,60 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7241,10 +7241,12 @@
+ 	int error = vnode_open(path, O_CREAT | O_TRUNC | FWRITE | O_NOFOLLOW, mode, 0, &vp, ctx);
+ 	if (error) return error;
+ 	int resid = 0;
+-	error = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)data, (int)len, 0,
+-	    UIO_SYSSPACE, IO_NOAUTH | IO_UNIT, vfs_context_ucred(ctx), &resid,
+-	    vfs_context_proc(ctx));
+-	if (!error && resid) error = EIO;
++	if (len > 0) {
++		error = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)data, (int)len, 0,
++		    UIO_SYSSPACE, IO_NOAUTH | IO_UNIT, vfs_context_ucred(ctx), &resid,
++		    vfs_context_proc(ctx));
++		if (!error && resid) error = EIO;
++	}
+ 	if (!error) error = kebab_var_set(vp, mode, uid, gid, ctx);
+ 	if (!error) error = VNOP_FSYNC(vp, MNT_WAIT, ctx);
+ 	int close_error = vnode_close(vp, FWRITE, ctx);
+@@ -7320,6 +7322,32 @@
+ 	printf("KEBAB INIT: skip-setup prefs ok=%u fail=%u\n", ok, fail);
+ }
+ 
++static void
++kebab_var_write_launchd_disabled(proc_t p, user_addr_t scratch, vfs_context_t ctx)
++{
++	uint32_t disable_thermal = 1;
++	PE_parse_boot_argn("kebabdisablethermal", &disable_thermal, sizeof(disable_thermal));
++	if (!disable_thermal) {
++		printf("KEBAB INIT: launchd disabled.plist skipped (kebabdisablethermal=0)\n");
++		return;
++	}
++	static const char dir[] = "/private/var/db/com.apple.xpc.launchd";
++	static const char plist_path[] = "/private/var/db/com.apple.xpc.launchd/disabled.plist";
++	static const char migrated_path[] = "/private/var/db/com.apple.xpc.launchd/disabled.migrated";
++	static const char policy[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<plist version=\"1.0\"><dict>\n"
++	    "<key>com.apple.thermalmonitord</key><true/>\n"
++	    "<key>com.apple.CommCenter</key><true/>\n"
++	    "</dict></plist>\n";
++	int derr = kebab_var_mkdir(p, scratch, dir, 0755, 0, 0);
++	int perr = kebab_var_write_bytes(plist_path, policy, sizeof(policy) - 1,
++	    0644, 0, 0, ctx);
++	int merr = kebab_var_write_bytes(migrated_path, "", 0, 0644, 0, 0, ctx);
++	printf("KEBAB INIT: launchd disabled.plist dir=%d plist=%d migrated=%d\n",
++	    derr, perr, merr);
++}
++
+ static int
+ kebab_var_copy(proc_t p, user_addr_t scratch, vnode_t source)
+ {
+@@ -7370,6 +7398,7 @@
+ 		    required[i].uid, required[i].uid);
+ 	}
+ 	kebab_var_write_skip_setup(ctx);
++	kebab_var_write_launchd_disabled(p, scratch, ctx);
+ 	printf("KEBAB INIT: var copy dirs=%d files=%d failures=%d\n", dirs, files, failures);
+ 	return 0;
+ }

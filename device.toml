@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# YouNiXNU device repository for OnePlus 8T (kebab, SM8250).
+
+schema_version = 1
+
+[device]
+codename = "kebab"
+vendor = "oneplus"
+soc = "SM8250"
+arch = "arm64"
+page_size = 16384
+platform_path = "hardware/qcom/sm8250"
+display_name = "OnePlus 8T"
+
+[hardware]
+dts_entry = "dts/kebab.dts"
+dts_include_dirs = ["dts", "hardware/qcom/sm8250/dts"]
+
+[components]
+platform = ["ArmDTPlatform", "ArmCpu"]
+
+[provenance]
+license_status = "BSD-2-Clause-Patent (top-level LICENSE; imported XNU patches and board files preserve their original licenses)"
+upstream_origin = "https://github.com/chizuki67889/UniXNU-kebab.git@a521d66f3bd7d9ce161fe38189bffc1132593551"
+notes = "First YouNiXNU refactor port of the legacy iPadOS 17.7.11 / XNU 10063 kebab device tree with the SM8250 SoC repository at 023fa07ae5e7a4714db93a134dbec511531ee44d."

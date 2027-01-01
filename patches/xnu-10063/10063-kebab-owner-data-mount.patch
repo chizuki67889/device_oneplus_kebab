@@ -1,0 +1,77 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7034,6 +7034,57 @@
+ 	}
+ }
+ 
++
++#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
++extern int native_ram_block_volume_seed(const char *, dev_t *, char *, size_t,
++    uint64_t *, uint64_t *, uint8_t *);
++
++/* Mount the RAM-backed Data seed at /private/var before launchd. */
++static int
++kebab_mount_data(proc_t p, user_addr_t scratch)
++{
++	dev_t device = NODEV;
++	char device_path[64] = "/dev/md0";
++	uint64_t base = 0, size = 0;
++	uint8_t digest[32] = {0};
++	int32_t result = 0;
++	int error = 0;
++
++	if (!native_ram_block_volume_seed("3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36",
++	    &device, device_path, sizeof(device_path), &base, &size, digest)) {
++		printf("KEBAB INIT: no Data seed\n");
++		return ENOENT;
++	}
++	printf("KEBAB INIT: Data seed dev=0x%x path=%s base=0x%llx size=0x%llx\n",
++	    (unsigned)device, device_path, (unsigned long long)base,
++	    (unsigned long long)size);
++	uint8_t payload[0x150] = {0};
++	user64_addr_t spec = scratch + 0x160;
++	uint16_t mode = 1;
++	uint32_t anonymous_owner = 99;
++	memcpy(payload, &spec, sizeof(spec));
++	memcpy(payload + 16, &mode, sizeof(mode));
++	memcpy(payload + 0x144, &anonymous_owner, sizeof(anonymous_owner));
++	memcpy(payload + 0x148, &anonymous_owner, sizeof(anonymous_owner));
++	struct mount_args request = {
++		.type = scratch + 0x100,
++		.path = scratch + 0x120,
++		.flags = 0,
++		.data = scratch + 0x200,
++	};
++	if ((error = copyout("apfs", request.type, 5)) ||
++	    (error = copyout("/private/var", request.path, 13)) ||
++	    (error = copyout(device_path, spec, strlen(device_path) + 1)) ||
++	    (error = copyout(payload, request.data, sizeof(payload)))) {
++		printf("KEBAB INIT: Data copyout failed -> %d\n", error);
++		return error;
++	}
++	error = mount(p, &request, &result);
++	printf("KEBAB INIT: mount Data (%s -> /private/var) -> %d\n", device_path, error);
++	return error;
++}
++#endif
++
+ static int
+ kebab_prepare_userland(proc_t p, user_addr_t scratch, user_addr_t *envp)
+ {
+@@ -7104,6 +7155,16 @@
+ 	printf("KEBAB INIT: boot-manifest-hash -> %d\n", bmh);
+ 	if (!bmh) return EAUTH;
+ 
++#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
++	{
++		int data_error = kebab_mount_data(p, scratch);
++		if (data_error) {
++			printf("KEBAB INIT: Data mount failed: %d\n", data_error);
++			return data_error;
++		}
++	}
++#endif
++
+ 	static const char cryptex_lib_src[] = "/private/preboot/usr/lib";
+ 	error = kernel_mount("bindfs", NULLVP, NULLVP, "/usr/lib",
+ 	    (void *)(uintptr_t)cryptex_lib_src, sizeof(cryptex_lib_src),

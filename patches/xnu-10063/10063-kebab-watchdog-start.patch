@@ -1,0 +1,36 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7342,6 +7342,11 @@
+ }
+ #endif
+ 
++#if defined(__arm64__)
++__attribute__((weak)) int native_smufs_boot_status_prepare(void) { return 78; }
++__attribute__((weak)) int native_smufs_watchdog_prepare(void) { return 78; }
++#endif
++
+ static int
+ kebab_prepare_userland(proc_t p, user_addr_t scratch, user_addr_t *envp)
+ {
+@@ -7421,6 +7426,21 @@
+ 		}
+ 	}
+ #endif
++
++#if defined(__arm64__)
++	{
++		if (native_smufs_boot_status_prepare) {
++			int bs = native_smufs_boot_status_prepare();
++			printf("KEBAB INIT: boot-status prepare -> %d\n", bs);
++		}
++		uint32_t watchdog = 1;
++		PE_parse_boot_argn("kebabwatchdog", &watchdog, sizeof(watchdog));
++		if (watchdog && native_smufs_watchdog_prepare) {
++			int wd = native_smufs_watchdog_prepare();
++			printf("KEBAB INIT: watchdog prepare -> %d\n", wd);
++		}
++	}
++#endif
+ 
+ 	static const char cryptex_lib_src[] = "/private/preboot/usr/lib";
+ 	error = kernel_mount("bindfs", NULLVP, NULLVP, "/usr/lib",

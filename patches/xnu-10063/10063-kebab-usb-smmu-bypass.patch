@@ -1,0 +1,322 @@
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -109,6 +109,7 @@
+ bsd/dev/kebab_ufs.c			standard
+ bsd/dev/kebab_usb.c			standard
+ bsd/dev/kebab_usb_prepare.c		standard
++bsd/dev/kebab_usb_smmu.c		standard
+ bsd/dev/mem.c				standard
+ bsd/dev/munge.c 			optional config_requires_u32_munging
+ bsd/dev/unix_startup.c			standard
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -33,6 +33,7 @@
+ #include <arm/cpu_number.h>
+ #include <arm/dbgwrap.h>
+ #include "kebab_usb_prepare.h"
++#include "kebab_usb_smmu.h"
+ 
+ /* The early bsd_init USB start must not block in delay(): its timer wakeup
+  * has not completed before this point on kebab.  Use the same busy wait the
+@@ -1410,6 +1411,12 @@
+ 	ud_to_dev(0, UD_SIZE);
+ 	printf("KEBAB USB: DMA arena ready at 0x%llx\n",
+ 	    (unsigned long long)ud.dma_pa);
++	printf("KEBAB USB: SMMU bypass setup\n");
++	if (kebab_usb_smmu_bypass((unsigned long long)ud.dma_pa, UD_SIZE) != 0) {
++		printf("KEBAB USB: SMMU bypass failed; no console\n");
++		return;
++	}
++	printf("KEBAB USB: SMMU bypass ok\n");
+ 
+ 	/*
+ 	 * The USB2 PHY must not be suspended and LPM must be off before endpoint
+--- /dev/null
++++ b/bsd/dev/kebab_usb_smmu.c
+@@ -0,0 +1,277 @@
++/* SPDX-License-Identifier: MIT
++ * kebab USB apps-SMMU bypass-bank setup.
++ *
++ * Ported from QcomXnuUsbDebug's QcomUsbBypass.c (MIT), which itself follows
++ * the board's UFS SMMU takeover.  The bootloader leaves stream 0 matched to an
++ * S2 translation context; this re-points that one stream at a context bank
++ * whose S1 is off and whose S2 is bypass so the DWC3's physical DMA reaches
++ * memory.  It is a bring-up transport, not the final owner-root trust chain.
++ */
++#if defined(KEBAB)
++
++#include <sys/systm.h>
++#include <vm/pmap.h>
++#include "kebab_usb_smmu.h"
++
++/* The private kernel headers in this build hide these declarations. */
++extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++
++typedef unsigned int QUSB_U32;
++typedef unsigned long long QUSB_U64;
++typedef int (*QUSB_READ32)(void *cookie, QUSB_U64 address, QUSB_U32 *value);
++typedef int (*QUSB_WRITE32)(void *cookie, QUSB_U64 address, QUSB_U32 value);
++typedef void (*QUSB_BARRIER)(void *cookie);
++
++#define QUSB_SMMU_BASE 0x15000000ULL
++#define QUSB_SMMU_BYTES 0x00100000ULL
++#define QUSB_STREAM_ID 0u
++
++typedef enum {
++  QusbQualified = 0,
++  QusbBadArgument,
++  QusbReadFailed,
++  QusbUnknownSmmu,
++  QusbNoExplicitStream,
++  QusbMultipleStreams,
++  QusbSharedStream,
++  QusbNoFreeStream,
++  QusbWriteFailed
++} QUSB_RESULT;
++
++typedef struct {
++  QUSB_U32 active, phase;
++  QUSB_U32 slot, bank, pages;
++  QUSB_U32 original_cr0, original_s2cr, original_smr;
++  QUSB_U32 saved_sctlr, saved_cbar, saved_cba2r;
++  QUSB_U32 changed;
++  QUSB_U32 readback;
++} QUSB_BYPASS_LEASE;
++
++static void zero_bytes(void *p, QUSB_U32 n)
++{
++  unsigned char *b = p;
++  while (n--) *b++ = 0;
++}
++
++static QUSB_U32 width_bits(QUSB_U32 code)
++{
++  static const QUSB_U32 bits[] = {32, 36, 40, 42, 44, 48};
++  return code < 6u ? bits[code] : 0u;
++}
++
++static QUSB_U64 cb_address(const QUSB_BYPASS_LEASE *l)
++{
++  return QUSB_SMMU_BASE + (QUSB_U64)(l->pages + l->bank) * 4096u;
++}
++
++static QUSB_U64 cbar_address(const QUSB_BYPASS_LEASE *l)
++{
++  return QUSB_SMMU_BASE + 0x1000u + 4u * l->bank;
++}
++
++static QUSB_U64 cba2r_address(const QUSB_BYPASS_LEASE *l)
++{
++  return QUSB_SMMU_BASE + 0x1800u + 4u * l->bank;
++}
++
++static QUSB_U64 s2cr_address(const QUSB_BYPASS_LEASE *l)
++{
++  return QUSB_SMMU_BASE + 0xc00u + 4u * l->slot;
++}
++
++static QUSB_U64 smr_address(const QUSB_BYPASS_LEASE *l)
++{
++  return QUSB_SMMU_BASE + 0x800u + 4u * l->slot;
++}
++
++QUSB_RESULT QcomUsbBypassPlan(QUSB_READ32 read32, void *cookie, QUSB_U64 dma,
++                              QUSB_U32 bytes, QUSB_BYPASS_LEASE *lease)
++{
++  QUSB_U32 id0, id1, id2, cr0, smr, s2cr, i, shift, bits, mask, id;
++  QUSB_U32 streams, banks, pages, matches = 0;
++  unsigned char used[128];
++  QUSB_BYPASS_LEASE plan;
++
++  if (!read32 || !lease || !bytes) return QusbBadArgument;
++  zero_bytes(&plan, sizeof(plan));
++  plan.slot = 0xffffffffU;
++  plan.bank = 0xffffffffU;
++  if (!read32(cookie, QUSB_SMMU_BASE + 0x20u, &id0) ||
++      !read32(cookie, QUSB_SMMU_BASE + 0x24u, &id1) ||
++      !read32(cookie, QUSB_SMMU_BASE + 0x28u, &id2) ||
++      !read32(cookie, QUSB_SMMU_BASE, &cr0)) return QusbReadFailed;
++  plan.original_cr0 = cr0;
++  if (!(id0 & (1U << 30)) || !(id2 & (1U << 12))) return QusbUnknownSmmu;
++  if (cr0 & 1u) {
++    /* CLIENTPD: the whole non-secure SMMU is already bypassing. Nothing to do. */
++    *lease = plan;
++    return QusbQualified;
++  }
++  for (shift = 0; shift <= 8u; shift += 4u) {
++    bits = width_bits((id2 >> shift) & 15u);
++    if (!bits || dma >= (1ULL << bits) || (QUSB_U64)bytes > (1ULL << bits) - dma)
++      return QusbUnknownSmmu;
++  }
++  streams = id0 & 255u;
++  banks = id1 & 255u;
++  pages = 1u << (((id1 >> 28) & 7u) + 1u);
++  if ((id1 >> 31) || !streams || streams > 128u || pages > 128u ||
++      banks < 2u || banks > 128u || (pages + banks) * 4096u > 0xd0000u)
++    return QusbUnknownSmmu;
++  plan.pages = pages;
++
++  /* Exactly one private match for our SID; any other state is left untouched. */
++  for (i = 0; i < streams; ++i) {
++    if (!read32(cookie, QUSB_SMMU_BASE + 0x800u + 4u * i, &smr)) return QusbReadFailed;
++    if (!(smr & 0x80000000u)) continue;
++    mask = (smr >> 16) & 0x7fffu;
++    id = smr & 0x7fffu;
++    if ((QUSB_STREAM_ID & ~mask) != (id & ~mask)) continue;
++    ++matches;
++    if (matches > 1u) return QusbMultipleStreams;
++    if (mask) return QusbSharedStream;
++    if (!read32(cookie, QUSB_SMMU_BASE + 0xc00u + 4u * i, &s2cr)) return QusbReadFailed;
++    plan.slot = i;
++    plan.original_smr = smr;
++    plan.original_s2cr = s2cr;
++  }
++  if (plan.slot == 0xffffffffU) return QusbNoExplicitStream;
++  if (((plan.original_s2cr >> 16) & 3u) == 1u) {
++    /* This firmware never reports BYPASS as BYPASS, so treat it as done only
++     * when the entry really holds type 1 (other implementations). */
++    *lease = plan;
++    return QusbQualified;
++  }
++
++  /* Banks referenced by another valid stream are off limits. */
++  zero_bytes(used, sizeof(used));
++  for (i = 0; i < streams; ++i) {
++    if (i == plan.slot) continue;
++    if (!read32(cookie, QUSB_SMMU_BASE + 0x800u + 4u * i, &smr)) return QusbReadFailed;
++    if (!(smr & 0x80000000u)) continue;
++    if (!read32(cookie, QUSB_SMMU_BASE + 0xc00u + 4u * i, &s2cr)) return QusbReadFailed;
++    if (((s2cr >> 16) & 3u) == 0u && (s2cr & 0xffu) < banks) used[s2cr & 0xffu] = 1;
++  }
++  /* Prefer the bank our entry already selects, then the top bank downwards. */
++  for (i = 0; i < banks; ++i) {
++    QUSB_U32 candidate = i == 0u ? (plan.original_s2cr & 0xffu) : (banks - i);
++    QUSB_U32 sctlr;
++    if (candidate >= banks || used[candidate]) continue;
++    if (!read32(cookie, QUSB_SMMU_BASE + (QUSB_U64)(pages + candidate) * 4096u, &sctlr))
++      return QusbReadFailed;
++    if (sctlr & 1u) continue;   /* translation enabled: live bank */
++    plan.bank = candidate;
++    break;
++  }
++  if (plan.bank >= banks) return QusbNoFreeStream;
++
++  /* Save the bank state and decide the minimum set of writes. */
++  if (!read32(cookie, cb_address(&plan), &plan.saved_sctlr) ||
++      !read32(cookie, cbar_address(&plan), &plan.saved_cbar) ||
++      !read32(cookie, cba2r_address(&plan), &plan.saved_cba2r)) return QusbReadFailed;
++  plan.changed = 0;
++  if (plan.saved_sctlr != 0u) plan.changed |= 1u;
++  if (plan.saved_cbar != 0x10000u) plan.changed |= 2u;
++  if (plan.saved_cba2r != 1u) plan.changed |= 4u;
++  if ((plan.original_s2cr & 0xffu) != plan.bank || ((plan.original_s2cr >> 16) & 3u) != 0u)
++    plan.changed |= 8u;
++  plan.active = plan.changed ? 1u : 0u;
++  plan.phase = plan.active ? 1u : 0u;   /* commit phase until Restore */
++  *lease = plan;
++  return QusbQualified;
++}
++
++QUSB_RESULT QcomUsbBypassEnter(QUSB_READ32 read32, QUSB_WRITE32 write32,
++                               QUSB_BARRIER barrier, void *cookie,
++                               QUSB_BYPASS_LEASE *lease)
++{
++  if (!read32 || !write32 || !barrier || !lease) return QusbBadArgument;
++  if (!lease->active) return QusbQualified;
++  lease->phase = 1u;
++  barrier(cookie);
++  if ((lease->changed & 1u) && !write32(cookie, cb_address(lease), 0u)) return QusbWriteFailed;
++  if ((lease->changed & 4u) && !write32(cookie, cba2r_address(lease), 1u)) return QusbWriteFailed;
++  if ((lease->changed & 2u) && !write32(cookie, cbar_address(lease), 0x10000u)) return QusbWriteFailed;
++  barrier(cookie);
++  if ((lease->changed & 8u) && !write32(cookie, s2cr_address(lease), lease->bank))
++    return QusbWriteFailed;
++  if (!(lease->original_smr & 0x80000000u) &&
++      !write32(cookie, smr_address(lease), 0x80000000u | QUSB_STREAM_ID))
++    return QusbWriteFailed;
++  barrier(cookie);
++  lease->readback = 0u;
++  (void)read32(cookie, s2cr_address(lease), &lease->readback);
++  return QusbQualified;
++}
++
++struct kebab_smmu_map {
++  vm_offset_t va;
++};
++
++static int
++kebab_smmu_read32(void *cookie, QUSB_U64 address, QUSB_U32 *value)
++{
++  struct kebab_smmu_map *map = cookie;
++
++  if (!map || !value || address < QUSB_SMMU_BASE ||
++      address - QUSB_SMMU_BASE > QUSB_SMMU_BYTES - 4u) {
++    return 0;
++  }
++  *value = *(volatile QUSB_U32 *)(map->va + (address - QUSB_SMMU_BASE));
++  return 1;
++}
++
++static int
++kebab_smmu_write32(void *cookie, QUSB_U64 address, QUSB_U32 value)
++{
++  struct kebab_smmu_map *map = cookie;
++
++  if (!map || address < QUSB_SMMU_BASE ||
++      address - QUSB_SMMU_BASE > QUSB_SMMU_BYTES - 4u) {
++    return 0;
++  }
++  *(volatile QUSB_U32 *)(map->va + (address - QUSB_SMMU_BASE)) = value;
++  return 1;
++}
++
++static void
++kebab_smmu_barrier(void *cookie)
++{
++  (void)cookie;
++  __asm__ volatile ("dsb sy" ::: "memory");
++}
++
++int
++kebab_usb_smmu_bypass(unsigned long long dma_pa, unsigned int bytes)
++{
++  struct kebab_smmu_map map;
++  QUSB_BYPASS_LEASE lease;
++  QUSB_RESULT result;
++
++  map.va = ml_io_map((vm_offset_t)QUSB_SMMU_BASE, (vm_size_t)QUSB_SMMU_BYTES);
++  if (!map.va) {
++    printf("KEBAB USB: cannot map apps SMMU\n");
++    return QusbReadFailed;
++  }
++  printf("KEBAB USB: SMMU bypass CR0 0x%08x IDR0 0x%08x IDR1 0x%08x IDR2 0x%08x SACR 0x%08x\n",
++      *(volatile QUSB_U32 *)(map.va + 0x00),
++      *(volatile QUSB_U32 *)(map.va + 0x20),
++      *(volatile QUSB_U32 *)(map.va + 0x24),
++      *(volatile QUSB_U32 *)(map.va + 0x28),
++      *(volatile QUSB_U32 *)(map.va + 0x10));
++  bzero(&lease, sizeof(lease));
++  result = QcomUsbBypassPlan(kebab_smmu_read32, &map, (QUSB_U64)dma_pa,
++      (QUSB_U32)bytes, &lease);
++  printf("KEBAB USB: SMMU bypass plan result %d slot %u bank %u pages %u changed 0x%x\n",
++      (int)result, lease.slot, lease.bank, lease.pages, lease.changed);
++  if (result != QusbQualified) {
++    return result;
++  }
++  result = QcomUsbBypassEnter(kebab_smmu_read32, kebab_smmu_write32,
++      kebab_smmu_barrier, &map, &lease);
++  printf("KEBAB USB: SMMU bypass enter result %d active %u slot %u bank %u readback 0x%08x\n",
++      (int)result, lease.active, lease.slot, lease.bank, lease.readback);
++  return result;
++}
++
++#endif /* KEBAB */
+--- /dev/null
++++ b/bsd/dev/kebab_usb_smmu.h
+@@ -0,0 +1,6 @@
++#ifndef _KEBAB_USB_SMMU_H_
++#define _KEBAB_USB_SMMU_H_
++
++int kebab_usb_smmu_bypass(unsigned long long dma_pa, unsigned int bytes);
++
++#endif

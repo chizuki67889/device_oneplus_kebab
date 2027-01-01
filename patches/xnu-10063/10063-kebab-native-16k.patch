@@ -1,0 +1,228 @@
+--- a/pexpert/pexpert/arm64/KEBAB.h
++++ b/pexpert/pexpert/arm64/KEBAB.h
+@@ -42,6 +42,16 @@
+ #define __ARM_DEBUG__             7
+ #define __ARM64_PMAP_SUBPAGE_L1__ 1
+ 
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++/* Native 16 KiB granule: 47-bit user L1, 39-bit kernel sub-page L1. */
++#undef __ARM64_PMAP_SUBPAGE_L1__
++#define __ARM_16K_PG__                  1
++#define HAS_ARM_INDEPENDENT_TNSZ        1
++#define __ARM64_PMAP_KERN_SUBPAGE_L1__  1
++#define ARM_PARAMETERIZED_PMAP          1
++#define TTBR_SELECTOR                   0x0080000000000000
++#endif
++
+ #if defined(XNU_NATIVE_PAN) && XNU_NATIVE_PAN
+ #define __ARM_PAN_AVAILABLE__      1
+ #endif
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -962,24 +962,23 @@
+ #endif /* __ARM64_PMAP_SUBPAGE_L1__ */
+ #endif /* __ARM_16K_PG__ */
+ 
+-#if defined(APPLE_ARM64_ARCH_FAMILY)
+-/* T0SZ must be the same as T1SZ */
+-#define T1SZ_BOOT T0SZ_BOOT
+-#else /* defined(APPLE_ARM64_ARCH_FAMILY) */
++#if HAS_ARM_INDEPENDENT_TNSZ
+ #ifdef __ARM_16K_PG__
+-#if __ARM64_PMAP_SUBPAGE_L1__
++#if __ARM64_PMAP_KERN_SUBPAGE_L1__
+ #define T1SZ_BOOT 25ULL
+-#else /* !__ARM64_PMAP_SUBPAGE_L1__ */
++#else /* !__ARM64_PMAP_KERN_SUBPAGE_L1__ */
+ #define T1SZ_BOOT 17ULL
+-#endif /* !__ARM64_PMAP_SUBPAGE_L1__ */
++#endif /* !__ARM64_PMAP_KERN_SUBPAGE_L1__ */
+ #else /* __ARM_16K_PG__ */
+-#if __ARM64_PMAP_SUBPAGE_L1__
++#if __ARM64_PMAP_KERN_SUBPAGE_L1__
+ #define T1SZ_BOOT 26ULL
+-#else /* __ARM64_PMAP_SUBPAGE_L1__ */
++#else /* __ARM64_PMAP_KERN_SUBPAGE_L1__ */
+ #define T1SZ_BOOT 25ULL
+-#endif /*__ARM64_PMAP_SUBPAGE_L1__*/
++#endif /* __ARM64_PMAP_KERN_SUBPAGE_L1__ */
+ #endif /* __ARM_16K_PG__ */
+-#endif /* defined(APPLE_ARM64_ARCH_FAMILY) */
++#else /* HAS_ARM_INDEPENDENT_TNSZ */
++#define T1SZ_BOOT T0SZ_BOOT
++#endif /* HAS_ARM_INDEPENDENT_TNSZ */
+ 
+ #if __ARM_42BIT_PA_SPACE__
+ #define TCR_IPS_VALUE TCR_IPS_42BITS
+@@ -1258,6 +1257,14 @@
+ #define ARM_16K_TT_L1_INDEX_MASK 0x00007ff000000000ULL /* mask for getting index into L1 table from virtual address */
+ #endif /* __ARM64_PMAP_SUBPAGE_L1__ */
+ 
++#if __ARM_16K_PG__
++#if __ARM64_PMAP_KERN_SUBPAGE_L1__
++#define ARM_16K_TT_L1_KERN_INDEX_MASK 0x0000007000000000ULL
++#else /* !__ARM64_PMAP_KERN_SUBPAGE_L1__ */
++#define ARM_16K_TT_L1_KERN_INDEX_MASK ARM_16K_TT_L1_INDEX_MASK
++#endif /* __ARM64_PMAP_KERN_SUBPAGE_L1__ */
++#endif /* __ARM_16K_PG__ */
++
+ /* 4K L1 */
+ #define ARM_4K_TT_L1_SIZE       0x0000000040000000ULL /* size of area covered by a tte */
+ #define ARM_4K_TT_L1_OFFMASK    0x000000003fffffffULL /* offset within an L1 entry */
+@@ -1342,7 +1349,12 @@
+ #define ARM_TT_L1_SIZE       ARM_16K_TT_L1_SIZE
+ #define ARM_TT_L1_OFFMASK    ARM_16K_TT_L1_OFFMASK
+ #define ARM_TT_L1_SHIFT      ARM_16K_TT_L1_SHIFT
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++/* Kernel TTBR1 has a 39-bit L1 index; user pmaps use their own full 47-bit level info. */
++#define ARM_TT_L1_INDEX_MASK ARM_16K_TT_L1_KERN_INDEX_MASK
++#else
+ #define ARM_TT_L1_INDEX_MASK ARM_16K_TT_L1_INDEX_MASK
++#endif
+ 
+ /* Native L2 defines */
+ #define ARM_TT_L2_SIZE       ARM_16K_TT_L2_SIZE
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -452,7 +452,17 @@
+  *   arg5 - Scratch register
+  */
+ .macro create_l1_table_entry
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++	// T1SZ=25 (39-bit kernel) and T0SZ=17 (47-bit user).  Use numeric masks:
++	// the assembler does not evaluate the C shift/macro expressions above.
++	and		$3,	$0, #0x0000007fffffffff
++	// The physical identity mapping (TTBR0) uses the 47-bit T0 mask.
++	and		$4, $0, #0x00007fffffffffff
++	tst		$0, #TTBR_SELECTOR
++	csel		$3, $4, $3, eq
++#else
+ 	and		$3,	$0, #(ARM_TT_L1_INDEX_MASK)
++#endif
+ 	lsr		$3, $3, #(ARM_TT_L1_SHIFT)			// Get index in L1 table for L2 table
+ 	lsl		$3, $3, #(TTE_SHIFT)				// Convert index into pointer offset
+ 	add		$3, $1, $3		// Get L1 entry pointer
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -113,7 +113,10 @@
+ #include <IOKit/IOHibernatePrivate.h>
+ #endif /* HIBERNATION */
+ 
+-#ifdef __ARM64_PMAP_SUBPAGE_L1__
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++/* Root accounting follows the 47-bit user L1; the kernel L1 uses a sub-page index. */
++#define PMAP_ROOT_ALLOC_SIZE (((ARM_16K_TT_L1_INDEX_MASK >> ARM_TT_L1_SHIFT) + 1) * sizeof(tt_entry_t))
++#elif defined(__ARM64_PMAP_SUBPAGE_L1__)
+ #define PMAP_ROOT_ALLOC_SIZE (((ARM_TT_L1_INDEX_MASK >> ARM_TT_L1_SHIFT) + 1) * sizeof(tt_entry_t))
+ #else
+ #define PMAP_ROOT_ALLOC_SIZE (ARM_PGBYTES)
+@@ -182,6 +185,48 @@
+ 	}
+ };
+ 
++
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++static const struct page_table_level_info pmap_table_level_info_16k_kernel[] =
++{
++	[0] = {
++		.size       = ARM_16K_TT_L0_SIZE,
++		.offmask    = ARM_16K_TT_L0_OFFMASK,
++		.shift      = ARM_16K_TT_L0_SHIFT,
++		.index_mask = ARM_16K_TT_L0_INDEX_MASK,
++		.valid_mask = ARM_TTE_VALID,
++		.type_mask  = ARM_TTE_TYPE_MASK,
++		.type_block = ARM_TTE_TYPE_BLOCK
++	},
++	[1] = {
++		.size       = ARM_16K_TT_L1_SIZE,
++		.offmask    = ARM_16K_TT_L1_OFFMASK,
++		.shift      = ARM_16K_TT_L1_SHIFT,
++		.index_mask = ARM_16K_TT_L1_KERN_INDEX_MASK,
++		.valid_mask = ARM_TTE_VALID,
++		.type_mask  = ARM_TTE_TYPE_MASK,
++		.type_block = ARM_TTE_TYPE_BLOCK
++	},
++	[2] = {
++		.size       = ARM_16K_TT_L2_SIZE,
++		.offmask    = ARM_16K_TT_L2_OFFMASK,
++		.shift      = ARM_16K_TT_L2_SHIFT,
++		.index_mask = ARM_16K_TT_L2_INDEX_MASK,
++		.valid_mask = ARM_TTE_VALID,
++		.type_mask  = ARM_TTE_TYPE_MASK,
++		.type_block = ARM_TTE_TYPE_BLOCK
++	},
++	[3] = {
++		.size       = ARM_16K_TT_L3_SIZE,
++		.offmask    = ARM_16K_TT_L3_OFFMASK,
++		.shift      = ARM_16K_TT_L3_SHIFT,
++		.index_mask = ARM_16K_TT_L3_INDEX_MASK,
++		.valid_mask = ARM_PTE_TYPE_VALID,
++		.type_mask  = ARM_PTE_TYPE_MASK,
++		.type_block = ARM_TTE_TYPE_L3BLOCK
++	}
++};
++#endif
+ const struct page_table_level_info pmap_table_level_info_4k[] =
+ {
+ 	[0] = {
+@@ -269,6 +314,28 @@
+ 	.pta_pagezero_size = 16384,
+ 	.pta_page_shift = 14,
+ };
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++static const struct page_table_attr bcm2837_16k_kernel_pt_attr = {
++	.pta_level_info = pmap_table_level_info_16k_kernel,
++	.pta_root_level = PMAP_TT_L1_LEVEL,
++	.pta_commpage_level = PMAP_TT_L2_LEVEL,
++	.pta_max_level  = PMAP_TT_L3_LEVEL,
++	.pta_ops = &native_pt_ops,
++	.ap_ro = ARM_PTE_AP(AP_RORO),
++	.ap_rw = ARM_PTE_AP(AP_RWRW),
++	.ap_rona = ARM_PTE_AP(AP_RONA),
++	.ap_rwna = ARM_PTE_AP(AP_RWNA),
++	.ap_xn = ARM_PTE_PNX | ARM_PTE_NX,
++	.ap_x = ARM_PTE_PNX,
++#if __ARM_MIXED_PAGE_SIZE__
++	.pta_tcr_value  = TCR_EL1_16KB,
++#endif /* __ARM_MIXED_PAGE_SIZE__ */
++	.pta_page_size  = 16384,
++	.pta_pagezero_size = 16384,
++	.pta_page_shift = 14,
++};
++#endif
++
+ 
+ #if __ARM_16K_PG__
+ const struct page_table_attr * const native_pt_attr = &pmap_pt_attr_16k;
+@@ -2211,6 +2278,9 @@
+ #if ARM_PARAMETERIZED_PMAP
+ 	kernel_pmap->pmap_pt_attr = native_pt_attr;
+ #endif /* ARM_PARAMETERIZED_PMAP */
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++	kernel_pmap->pmap_pt_attr = &bcm2837_16k_kernel_pt_attr;
++#endif
+ #if HAS_APPLE_PAC
+ 	kernel_pmap->disable_jop = 0;
+ #endif /* HAS_APPLE_PAC */
+@@ -2235,6 +2305,9 @@
+ #if ARM_PARAMETERIZED_PMAP
+ 	kernel_pmap->pmap_pt_attr = native_pt_attr;
+ #endif /* ARM_PARAMETERIZED_PMAP */
++#if defined(XNU_ARM64_16K_PAGES) && XNU_ARM64_16K_PAGES
++	kernel_pmap->pmap_pt_attr = &bcm2837_16k_kernel_pt_attr;
++#endif
+ 
+ 	kernel_pmap->nested_region_addr = 0x0ULL;
+ 	kernel_pmap->nested_region_size = 0x0ULL;
+--- a/makedefs/MakeInc.def
++++ b/makedefs/MakeInc.def
+@@ -609,7 +609,8 @@
+ #
+ # Default SFLAGS
+ #
+-SFLAGS_GEN = -D__ASSEMBLER__ -DASSEMBLER $(OTHER_CFLAGS)
++SFLAGS_GEN = -D__ASSEMBLER__ -DASSEMBLER $(OTHER_CFLAGS) \
++	     $(filter -DXNU_ARM64_16K_PAGES=1,$(CFLAGS_EXTRA))
+ 
+ SFLAGS_RELEASE	=
+ SFLAGS_DEVELOPMENT	=

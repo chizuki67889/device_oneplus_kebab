@@ -1,0 +1,133 @@
+--- a/bsd/dev/kebab_ufs.c
++++ b/bsd/dev/kebab_ufs.c
+@@ -301,6 +301,22 @@
+ 	       (uint32_t)p[2] << 8 | p[3];
+ }
+ 
++/*
++ * Busy-wait in the UFS path.  The long XNU delay() sleeps through the timer
++ * and can hang before the scheduler services the wakeup; this drain must not
++ * depend on that path.
++ */
++static void
++ufs_spin_us(unsigned usec)
++{
++	uint64_t deadline;
++	nanoseconds_to_absolutetime((uint64_t)usec * 1000ULL, &deadline);
++	deadline += mach_absolute_time();
++	while (mach_absolute_time() < deadline) {
++		__asm__ volatile("yield" ::: "memory");
++	}
++}
++
+ static int
+ ufs_wait_reg(uint32_t off, uint32_t mask, uint32_t value)
+ {
+@@ -308,7 +324,7 @@
+ 		if ((ufs_rd(off) & mask) == value) {
+ 			return 0;
+ 		}
+-		delay(1);
++		ufs_spin_us(1);
+ 	}
+ 	return ETIMEDOUT;
+ }
+@@ -791,7 +807,7 @@
+ 			printf("KEBAB UFS: command 0x%02x timed out\n", cdb[0]);
+ 			return ETIMEDOUT;
+ 		}
+-		delay(1);
++		ufs_spin_us(1);
+ 	}
+ 	__asm__ volatile("dsb sy" ::: "memory");
+ 	uint32_t status = ufs_rd(REG_IS);
+@@ -810,22 +826,38 @@
+ 
+ 	uint32_t ocs = utrd->dw2 & 0xf;
+ 	printf("KEBAB UFS: done dw2 0x%x ocs %u resp0 0x%x\n", utrd->dw2, ocs, ucd->resp[0]);
++	unsigned data_len = (unsigned)ucd->resp[10] << 8 | ucd->resp[11];
++	unsigned sense_len = (unsigned)ucd->resp[32] << 8 | ucd->resp[33];
++	uint8_t sense_type = ucd->resp[34] & 0x7f;
++	uint8_t sense_key = (sense_type == 0x70 || sense_type == 0x71) ?
++	    (ucd->resp[36] & 0xf) : (ucd->resp[35] & 0xf);
++	uint8_t asc = (sense_type == 0x70 || sense_type == 0x71) ?
++	    ucd->resp[44] : ucd->resp[36];
++	uint8_t ascq = (sense_type == 0x70 || sense_type == 0x71) ?
++	    ucd->resp[45] : ucd->resp[37];
++	bool valid_sense = sense_type == 0x70 || sense_type == 0x71 ||
++	    sense_type == 0x72 || sense_type == 0x73;
++	bool unit_attention = cdb[0] == 0 && ucd->resp[7] == 2 &&
++	    sense_len >= 3 && sense_len <= 18 && data_len >= sense_len + 2 &&
++	    data_len <= sizeof(ucd->resp) - 32 && valid_sense && sense_key == 6;
++	bool not_ready = cdb[0] == 0 && ucd->resp[7] == 2 &&
++	    sense_len >= 3 && sense_len <= 18 && data_len >= sense_len + 2 &&
++	    data_len <= sizeof(ucd->resp) - 32 && valid_sense && sense_key == 2;
++	bool retryable = unit_attention || not_ready;
+ 	if (ocs || ucd->resp[0] != 0x21 || ucd->resp[2] != su.lun ||
+-	    ucd->resp[3] != 0 || ucd->resp[6]) {
++	    ucd->resp[3] != 0 || (ucd->resp[6] && !retryable)) {
+ 		ufs_fail();
+ 	}
+ 	if (su.failed || ucd->resp[7]) {
+ 		printf("KEBAB UFS: command 0x%02x failed: ocs 0x%x upiu 0x%x response 0x%x status 0x%x\n",
+ 		    cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7]);
+-		/* Retry only TEST UNIT READY with a well-formed unit attention. */
+-		unsigned data_len = (unsigned)ucd->resp[10] << 8 | ucd->resp[11];
+-		unsigned sense_len = (unsigned)ucd->resp[32] << 8 | ucd->resp[33];
+-		uint8_t sense_type = ucd->resp[34] & 0x7f;
+-		if (!su.failed && cdb[0] == 0 && ucd->resp[7] == 2 &&
+-		    sense_len >= 3 && sense_len <= 18 && data_len >= sense_len + 2 &&
+-		    data_len <= sizeof(ucd->resp) - 32 &&
+-		    (((sense_type == 0x70 || sense_type == 0x71) && (ucd->resp[36] & 0xf) == 6) ||
+-		    ((sense_type == 0x72 || sense_type == 0x73) && (ucd->resp[35] & 0xf) == 6))) {
++		printf("KEBAB UFS: sense type 0x%x key 0x%x asc 0x%x ascq 0x%x len %u\n",
++		    sense_type, sense_key, asc, ascq, sense_len);
++		/* Retry TEST UNIT READY while the device reports UA or not ready. */
++		if (!su.failed && retryable) {
++			printf("KEBAB UFS: TUR %s, retrying\n",
++			    unit_attention ? "unit attention" : "not ready");
++			ufs_spin_us(50000);
+ 			return EAGAIN;
+ 		}
+ 		return EIO;
+@@ -903,7 +935,7 @@
+ 			    ufs_rd(REG_UTRLDBR), ufs_rd(REG_IS));
+ 			return ETIMEDOUT;
+ 		}
+-		delay(1);
++		ufs_spin_us(1);
+ 	}
+ 	__asm__ volatile("dsb sy" ::: "memory");
+ 	uint32_t status = ufs_rd(REG_IS);
+@@ -3300,6 +3332,22 @@
+ 		if (!kebab_224_have && !nonop) {
+ 			error = ufs_nop_out();
+ 		}
++		if (!error) {
++			/*
++			 * The boot chain leaves the UFS device in UFS-PowerDown;
++			 * normal LUs answer NOT READY until the device well-known
++			 * LU 0xD0 is resumed with START STOP UNIT (power active).
++			 */
++			static const uint8_t wake[6] = { 0x1b, 0, 0, 0, 0x10, 0 };
++			uint8_t saved_lun = su.lun;
++			su.lun = 0xd0;
++			error = ufs_scsi(wake, sizeof(wake), 0, false);
++			su.lun = saved_lun;
++			printf("KEBAB UFS: START STOP UNIT power active rc=%d\n", error);
++			if (!error) {
++				ufs_spin_us(50000);
++			}
++		}
+ 		static const uint8_t tur[6] = { 0x00 };
+ 		/*
+ 		 * Task 224-r2: diagnostic modes submit exactly one slot 0 TUR and then
+@@ -3313,7 +3361,7 @@
+ 			return tur_rc == 0 ? EIO : tur_rc;
+ 		}
+ 		/* The first command after the bootloader may report a unit attention. */
+-		for (int i = 0; i < 3; i++) {
++		for (int i = 0; i < 50; i++) {
+ 			error = ufs_scsi(tur, sizeof(tur), 0, false);
+ 			if (error != EAGAIN) {
+ 				break;

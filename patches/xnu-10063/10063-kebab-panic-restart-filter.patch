@@ -1,0 +1,38 @@
+--- a/bsd/dev/kebab_usb.c
++++ b/bsd/dev/kebab_usb.c
+@@ -74,11 +74,34 @@
+ 	}
+ }
+ 
++void kebab_usb_log_flush(void);
++
+ static int
+ kebab_halt_restart(unsigned int type)
+ {
++	switch (type) {
++	case kPEHaltCPU:
++	case kPEUPSDelayHaltCPU:
++	case kPERestartCPU:
++	case kPEPanicRestartCPU:
++	case kPEPanicRestartCPUNoCallouts:
++		break;
++	default:
++		/* Do NOT reset on kPEPanicBegin / kPEPanicEnd /
++		 * kPEPanicDiagnosticsDone / kPEPagingOff / kPEPanicSync.
++		 * XNU calls kPEPanicBegin before printing the panic; return
++		 * so the panic text can reach the console first. */
++		return 0;
++	}
++	printf("KEBAB HALT_RESTART: type=%u panic=%d\n", type, panic_active() ? 1 : 0);
++	/* Synchronously drain the USB console before PSCI drops the USB PHY. */
++	for (unsigned i = 0; i < 4; i++) {
++		kebab_usb_log_flush();
++		kebab_usb_delay(25000);
++	}
+ 	/* PSCI SYSTEM_OFF = 0x84000008, SYSTEM_RESET = 0x84000009. */
+-	kebab_psci_system_reset(type == kPEHaltCPU ? 0x84000008ULL : 0x84000009ULL);
++	kebab_psci_system_reset((type == kPEHaltCPU || type == kPEUPSDelayHaltCPU)
++	    ? 0x84000008ULL : 0x84000009ULL);
+ 	return 0;
+ }
+ 
