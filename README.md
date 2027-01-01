@@ -16,7 +16,7 @@ YouNiXNU build flow.
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Pending | Linux XNU toolchain install and the final legacy-adapter kernel build are in progress |
 | L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
-| L5 package/boot | Pending | Real firmware/package build and hardware boot still to be run |
+| L5 package/boot | Blocked on Data seed | The original `21H461-trustcache.bundle` was regenerated from the IPSW and is staged; `kebab-data-seed.dbr` is still missing |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -57,6 +57,43 @@ m kernel
 m --dry-run package
 m package
 ```
+
+## Local payload inputs
+
+The refactored package runner deliberately does not pass the legacy
+`--trust-cache` / `--data-ramdisk` flags by itself.  The legacy `unixnu`
+payload step reads them from `unixnu.local.toml` at the temporary legacy-tree
+root; `products.toml` stages the repository-local file there with
+`package.symlink_maps`.
+
+Copy `unixnu.local.toml.example` to the ignored `unixnu.local.toml` and set
+absolute paths:
+
+```toml
+[build]
+trust_cache = "/absolute/path/to/21H461-trustcache.bundle"
+data_ramdisk = "/absolute/path/to/kebab-data-seed.dbr"
+```
+
+The trust cache bundle can be rebuilt on Linux from only the IPSW trust-cache
+members:
+
+```sh
+out/ipsw/21H461/044-76040-038.dmg.trustcache
+out/ipsw/21H461/044-76034-038.dmg.trustcache
+```
+
+The resulting 61,356-byte bundle has SHA-256
+`7416ca4f8377146626bb284e2133c76bee6cb4e3ee0af5d648b186235a7323a7`; its two
+unchanged modules match `da88460e...` and `d121ba89...` from the old kebab
+port.
+
+The Data seed is not in this checkout.  It must be an APFS Data seed whose
+volume UUID matches the hardcoded UUID in
+`patches/xnu-10063/10063-kebab-owner-data-mount.patch`
+(`3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36`).  A seed built with a different UUID
+requires changing that patch and rebuilding the kernel; a package without a
+Data seed will still build but stops at `KEBAB INIT: no Data seed` on hardware.
 
 The Linux XNU toolchain is installed by `external/unixnu/scripts/linux/setup-toolchain.py`
 to `/opt/unixnu-linux`. The product's legacy adapter exports `CLT_PREFIX` and the

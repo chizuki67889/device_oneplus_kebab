@@ -219,6 +219,9 @@ firmware_packages = [
     "{tree}/drivers/DarwinBoot",
 ]
 
+[product.releases.ipados17.package.symlink_maps]
+"unixnu.local.toml" = "device/oneplus/kebab/unixnu.local.toml"
+
 [product.releases.ipados17.package.uefi_submodules]
 "Binaries" = "external/uefi-deps/Binaries"
 "Common/Mu" = "external/uefi-deps/mu_plus"
