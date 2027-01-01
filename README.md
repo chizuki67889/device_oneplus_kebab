@@ -89,6 +89,14 @@ pre-archive script `scripts/stage-kebab-kernelcache.py` fetches it with the
 same legacy helper if needed, checks SHA-256 `f18b4df8...`, and stages the
 legacy-tree copy before the archives run.
 
+The watchdog/display archive helpers additionally read a prelinked reference at
+`out/.../kernel/kernel/kernel.macho` and `kernel.json`; the legacy workflow
+kept that reference from the earlier kernel build.  The same pre-archive script
+now runs `kits/XnuPrelink/emit_prelink.py` on the bootstrap raw kernel with the
+product's prelink slide/roots/early-security settings and stages that reference
+before the archives.  The refactored final prelink runs later and replaces it
+with the kernel that includes the archives.
+
 ## Local payload inputs
 
 The refactored package runner deliberately does not pass the legacy
