@@ -16,9 +16,9 @@ YouNiXNU build flow.
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel SHA-256 `d67aedaf...`, with the legacy watchdog owner policy and AppleARMCPU xpu personality |
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
-| L5 package build | Verified (seeded builds) | `m package` passes with both the 512 MiB (build15) and 256 MiB (build16) Data seeds; build16 (current `unixnu.local.toml`) emits `boot.img` `05f9c61e...`, `payload.img` `5451cf87...`, `kernel.macho` `d67aedaf...`, FD `828e10c0...`, payload seed `d8f62a8b...`; build15 emits `boot.img` `c7aa7a0c...`, `payload.img` `ee04395a...`, FD `d4b60957...`, payload seed `6113eb2a...` |
-| L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; both old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`); reproducible rebuild remains open |
-| L5 package/boot | Hardware tests failing; XNU screen log only | 512 and 256 MiB seed images reach the XNU screen log but never enumerate 1209:0001 and fall to 900E (512 about 40 s; 256 stays on XNU log for over 60 s then also falls). The old pre-noreset backup kernel with 256 seed also falls to 900E. Stock `boot_a` was restored after each test and the phone is back on stock ColorOS; hardware testing is paused at the user's request. Root cause is still the new kernel/current touch source or the new payload/ADT/trust cache. Old `7effbe` source and old kernel `d0787ff9` remain missing; see the package result test log |
+| L5 package build | Verified (clean/seeded builds) | Build17 (current `unixnu.local.toml`, clean empty 512 MiB seed) emits `boot.img` `7a36485a...`, `payload.img` `d24c53eb...`, `kernel.macho` `d67aedaf...`, FD `a07fcb3e...`, payload seed `c75ce61c...`; M0 no-seed package emits `boot.img` `0e27b802...`, `payload.img` `75478aed...`; historical build15 (512 apfs-tool) and build16 (256) outputs remain in the test log below |
+| L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`, `a07fcb3e...`); reproducible rebuild remains open |
+| L5 package/boot | Clean-seed M0/M2 prepared; not flashed | The old 2026-12-29 baseline used an empty 512 MiB APFS Data seed and populated `/private/var` through the kernel `var copy` from the read-only OS (`smfree 130632/131072`, `var copy dirs=165 files=39`). The clean empty 512 MiB seed is now current. M0 no-seed image `417bd02e...` and M2 clean-512 image `6be9be02...` are prepared with old FD, new kernel and live DTB; neither has been flashed since the stock restore. Prior 512 apfs-tool/256 tests failed before the USB console; hardware test permission is pending |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -130,8 +130,10 @@ its `kernel.json` `candidate_sha256` matches, and the plan carries the
 
 `scripts/build-sm8250-touch-hid.py` overrides the legacy touch helper to accept
 the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
-workspace's `7effbe...` source.  Both sources pass the helper's 21H461
-instruction/ABI checks and compile.
+workspace's `7effbe...` hash.  The two are the same C++ logic: the old hash is
+exactly the current 20,809-byte file converted from LF to CRLF (21,129 bytes),
+verified in this workspace.  Both pass the helper's 21H461 instruction/ABI
+checks and compile; there is no missing touch source.
 
 The legacy boot image needs the kebab `unixnu-bootimg-dtb.patch` for ABL's
 header-v2 DTB field (the upstream legacy bootimg only appends the tree to the
@@ -147,12 +149,17 @@ ADT DTB as `dtb/hardware.dtb.adt-backup` and then puts the live DTB at
 
 The seeded `m package` builds are:
 
-- build16 (current `unixnu.local.toml`, 256 MiB seed): `boot.img` SHA-256
+- build16 (diagnostic 256 MiB seed, no longer current): `boot.img` SHA-256
   `05f9c61e851a2cdbec456bb2f74efd5368fbda3ef3654fa4784b5abc18b91744`,
   `payload.img` `5451cf875639e677bce1e9972cb0aef40162ee1b1dba478e2fb48fc72be58d72`,
   `kernel.macho` `d67aedafe77aa189cdbd74dcf61a7c32a95417f0f5b62ae458a06f6d16ea0835`,
   rebuilt firmware FD `828e10c08eb4e70b56eb9c44fa5b7e57e9b317d4e13b8e6f2e6c5c5b6f33fe8e`,
   payload data seed `d8f62a8b...`
+- build17 (current `unixnu.local.toml`, clean empty 512 MiB seed): `boot.img`
+  `7a36485a326c34dee1a8ebf33012e143134be12b7683d79ff7ffa11522edcd37`,
+  `payload.img` `d24c53ebd151b05ad1ffe122f4ac5baf4ec712ef0c9e0f289b492ed6fc11bcce`,
+  rebuilt firmware FD `a07fcb3eb925fee6b448a01d6c655365634934d81f236764b8c5215e64d56a7f`,
+  payload data seed `c75ce61c...`
 - build15 (512 MiB seed, previous `unixnu.local.toml`): `boot.img`
   `c7aa7a0c8b3740df3e9a5650055c865ab7235a3e0ed0d6e6b68819cae6b85d17`,
   `payload.img` `ee04395ab15a98567ed817bf24780249cf94da88b6de9008d5595e9c1b3e6b55`,
@@ -161,8 +168,8 @@ The seeded `m package` builds are:
 
 The UEFI firmware rebuild is not bit-reproducible.  Clean or repeated builds of
 the same pinned UEFI source and the same pinned `SOURCE_DATE_EPOCH` produced
-FDs `8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...` and
-`828e10c0...`; the embedded `Dec 29 2026`/`03:45:14` strings stay pinned, so
+FDs `8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`
+and `a07fcb3e...`; the embedded `Dec 29 2026`/`03:45:14` strings stay pinned, so
 this is not the usual build-time embedding.  The legacy kebab notes already
 recorded FD hash variation with no UEFI source change; the remaining cause
 (likely LTO/PE debug/build-order nondeterminism) is not isolated yet.  Both the
@@ -170,12 +177,44 @@ old validated FD and the rebuilt FD samples successfully loaded the new
 payload and printed an XNU screen log, so the FD is not the current boot
 blocker; reproducible firmware rebuild is still open.
 
+Clean 512 MiB seed and M0/M2 images (2027-01-01):
+
+- `7effbe160d96074738f94f0fe7f223e1203d968cd840a0b6b9e4a88a3fb4711a` is not a
+  missing touch source: it is exactly the current 20,809-byte
+  `package/NativeHidInput.cpp` (`0445e5...`) with CRLF instead of LF (21,129
+  bytes, identical C++). The old touch-source search is closed.
+- The 2026-12-29 successful baseline's Data seed was an **empty** 512 MiB APFS
+  volume, not the public sirius seed with 39 files: its log shows
+  `largest xid 1`, `smfree 130632/131072`, `volname Data`, `vol-uuid 3CA97C2F...`,
+  then `var copy dirs=165 files=39` from the read-only OS `/private/var`
+  skeleton. Importing the 39 factory files into the seed is therefore not the
+  old baseline and was not used.
+- The clean seed was built with `apfs-tool create 512m -n Data -i` from
+  `/tmp/libdmg-apfs/build/apfs-tool`, with no `addall`. Raw APFS: 131072
+  blocks, 512 MiB, volume `Data`, empty (`smfree 130632`), `newest_mounted_version
+  0`, `fq[0]=fq[1]=0`; only the APSB volume UUID was changed to `3CA97C2F...`
+  with its Fletcher64 checksum (raw SHA-256 `8384318d...`). Packed DBRDISK1:
+  logical 512 MiB (header `logical=536870912`), encoded 106,608 bytes,
+  SHA-256 `c75ce61cf6a12449135c7ea3dd505ec08e37cf74216a9587ad275ff46d074882`; file
+  `.cache/inputs/kebab-data-seed-512-clean.dbr`; current `unixnu.local.toml`.
+- M0 no-seed image: `kebab-boot-M0-noseed-oldfd.img`, SHA-256
+  `417bd02e31dc84488652d083308d00be0648391b1a6e70d67501227b59d0f9ac`. Old FD
+  `267c9dfd...`, new kernel `d67aedaf...`, live DTB, trust cache, **no**
+  `scratch-data.img`, no `initrd`, ADT has only `TrustCache` (no
+  `PackedRAMDisk`).
+- M2 clean-512 image: `kebab-boot-M2-512clean-oldfd.img`, SHA-256
+  `6be9be025c6c6c12a4e111a81cac409d99cde97f321327d8279729e3d9ff5802`. Old FD
+  `267c9dfd...`, new kernel `d67aedaf...`, live DTB, trust cache, clean empty
+  512 MiB seed `c75ce61c...` (106,608 bytes, logical 512 MiB), ADT has
+  `PackedRAMDisk` + `TrustCache`, `unixnu.toml` has `initrd`.
+- Neither M0 nor M2 has been flashed yet; the phone remains on stock ColorOS.
+
 The old port's hardware-validated final image used FD `267c9dfd...` and kernel
 `d0787ff9...`.  That exact FD survived in the ignored old checkout
 `Mu-Silicium/Build/kebabPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd` and was copied
 to `.cache/inputs/SILICIUM_UEFI.267c9dfd.fd`.  The old final image, old kernel
-`d0787ff9...`, old 512 MiB seed and old touch source `7effbe...` were not
-recovered.
+`d0787ff9...` and old 512 MiB seed were not recovered; the old touch source is
+not missing (it is the CRLF form of the current source above).
 
 Hardware boot tests (only `boot_a` was written; the stock backup is
 `.cache/images/stock-boot_a.original.img`, SHA-256 `cb4e546f...`, and was
@@ -199,13 +238,15 @@ kernel log; no XNU/KEBAB/panic record was persisted.  The XNU output was only
 visible on the phone screen; its last lines have not been captured yet.  The
 phone was restored to stock `boot_a` from
 `.cache/images/stock-boot_a.original.img` and is back on stock ColorOS; hardware
-testing is paused at the user's request.
+testing was paused at the user's request.  The clean-seed M0/M2 images above are
+prepared but not flashed.
 
-The 512 MiB apfs-tool-grown seed is strongly suspected of causing the earlier
-900E; the 256 MiB seed gets further but still fails.  Remaining suspects are
-the new kernel d67aedaf and its current touch source (`0445e5...`), or the new
-payload/ADT/trust cache.  The old final kernel d0787ff9 used the missing
-`7effbe...` touch source.
+The previous public 256 MiB seed and apfs-tool-grown 512 MiB seed both carried
+files and inconsistent APFS metadata (macOS 26 source, checkpoint/free-queue
+residues); the successful baseline's Data seed was empty.  The clean empty
+512 MiB seed and M0/M2 images above now supersede those diagnostic seeds.
+Hardware results are pending; M0 tests the new kernel/payload/trust cache with
+no seed, M2 tests the clean 512 MiB seed.
 
 The current public source is in the legacy checkout
 `external/unixnu-kebab`; its 312-commit history and the public GitHub
@@ -213,17 +254,15 @@ The current public source is in the legacy checkout
 (commit `8a80469`).  Public `chizuki67889/UniXNU` has the current
 `drivers/ShengHidInput/NativeHidInput.cpp` at `0445e5...` and an older
 `drivers/NativeHidInput/NativeHidInput.cpp` at `76d89912...`; `7effbe...` is
-not in public history, and neither repo has releases.  The old `7effbe...`
-source, old kernel `d0787ff9...`, old final image and old 512 MiB seed are
-therefore still needed from an old workspace or other backup for a clean
-old-kernel comparison.
+not a second implementation but the CRLF form of `0445e5...`; neither repo has
+releases.  The old kernel `d0787ff9...`, old final image and old 512 MiB seed
+are still needed from an old workspace or other backup for a clean old-kernel
+comparison.
 
-The next useful evidence is the last XNU screen-log lines from the 256 MiB seed
-test (or a new run with a photo), or a backup of the old `7effbe...` touch
-source, old kernel `d0787ff9...`, old final image or old workspace.  The 512 MiB
-apfs-tool seed is the first suspect for the earlier 900E; the 256 MiB seed gets
-further but does not boot, and the new kernel/current touch source and the new
-payload/ADT/trust cache remain suspects.
+The next useful evidence is the M0/M2 boot results (USB console or XNU screen
+log), and M1 early-USB diagnostics only if M0 still lacks the console; an old
+kernel `d0787ff9...`, old final image or old 512 MiB seed remains useful.  The
+old `7effbe...` source no longer needs to be searched for.
 
 ### Package host compiler
 
@@ -278,46 +317,38 @@ an old KEBABESP payload volume (kernel.macho + ADT, no seed) and
 recoverable from the phone or the available host/Windows/WSL files.  The old
 validated UEFI FD `267c9dfd...` was found separately in the old
 `Mu-Silicium/Build` checkout and was used by the diagnostic images.  The old
-final image, old kernel `d0787ff9...`, old touch source `7effbe...` and old
-seed were not recovered.
+final image, old kernel `d0787ff9...` and old 512 MiB seed are still missing;
+the old touch source is not missing (`7effbe...` is the CRLF form of the
+current `0445e5...` source).
 
-For this build a replacement Data seed was prepared on Linux from the public
-`UniXNU-sirius` 21H461 release (tag `data-seed-256mib`, asset
-`sirius-data-seed-256mib.tar.gz.enc`; see
-<https://github.com/dddqmmx/UniXNU-sirius/releases/tag/data-seed-256mib>).  The
-asset is encrypted with the passphrase published in that repository's workflow:
+The successful 2026-12-29 baseline's Data seed was an **empty** 512 MiB APFS
+volume: its log shows `largest xid 1`, `smfree 130632/131072`, `volname Data`,
+`vol-uuid 3CA97C2F...`, then `var copy dirs=165 files=39` from the read-only OS
+`/private/var` skeleton.  The current seed follows that structure:
 
-- source raw APFS seed: 256 MiB, original 21H461 factory `/private/var`
-  (39 files, 611,715 bytes), original volume UUID
-  `34EA89AE-A15A-48BF-8B4D-D6430EC25ED6`, no owner keybag, no personal data;
-- the 256 MiB variant changed all three APFS `APSB` volume superblocks to the
-  kernel's hardcoded `3CA97C2F-4BAD-44DE-95A3-786B5FBA8D36` with the Fletcher64
-  checksums recomputed, then DarwinBoot's `packed_ramdisk.pack` produced the
-  DBRDISK1 seed (`logical=256 MiB`, encoded 1,028,224 bytes, SHA-256
-  `d8f62a8b09984507d6d32d237fec482106ab7215e4d450b9a7243f06e654cef7`).  It is
-  installed in the ignored `.cache/inputs/kebab-data-seed-256.dbr` and is named
-  by the current `unixnu.local.toml` (build16);
-- a 512 MiB variant was also prepared with the Linux `NSSpiral/libdmg-apfs`
-  `apfs-tool`: `grow 512m` produced 131072 blocks (536,870,912 bytes), with
-  content preserved and `apfs-tool verify` passing; after the same UUID/checksum
-  change, `packed_ramdisk.pack` produced `logical=512 MiB`, encoded 1,061,008
-  bytes, SHA-256
-  `6113eb2a7d0969e20157836f2272351cdfd3ac8c43eb98eadc0d9cc89bc6e99c`.  It is
-  in `.cache/inputs/kebab-data-seed-512.dbr` and was used by build15, but the
-  512 MiB hardware tests fell to 900E in about 40 s, so the apfs-tool grow is
-  suspect and this variant is not the current input.
+- created from scratch with `apfs-tool create 512m -n Data -i` (no `addall`),
+  then the single APSB volume UUID was changed to `3CA97C2F-...` with its
+  Fletcher64 checksum; raw APFS: 131072 blocks / 512 MiB, empty
+  (`smfree 130632`), `newest_mounted_version 0`, `fq[0]=fq[1]=0`, raw SHA-256
+  `8384318d55d2179c75a5a43aa5254492d586e7d0953e18967cf3c9bed775ed1e`;
+- packed DBRDISK1: logical 512 MiB (header `logical=536870912`), encoded
+  106,608 bytes, SHA-256
+  `c75ce61cf6a12449135c7ea3dd505ec08e37cf74216a9587ad275ff46d074882`; installed in
+  `.cache/inputs/kebab-data-seed-512-clean.dbr` and named by the current
+  `unixnu.local.toml`.
+
+The earlier diagnostic seeds — the public `UniXNU-sirius` 21H461 256 MiB seed
+(`d8f62a8b...`, build16) and its apfs-tool-grown 512 MiB variant (`6113eb2a...`,
+build15) — carried the 39 factory files and inconsistent APFS metadata
+(macOS 26 `newfs_apfs`, checkpoint/free-queue residues); they are deprecated
+and not current.  The old final 512 MiB seed, old final image `3edcb524...` and
+old kernel `d0787ff9...` remain missing.  If the clean Linux seed is rejected
+by XNU `apfs-2236`, the upstream macOS `hdiutil` workflow
+(`ye3912/apfs` or UniXNU's `scripts/make-data-seed.py`) remains the fallback.
 
 The kernel still uses the hardcoded UUID in
 `patches/xnu-10063/10063-kebab-owner-data-mount.patch`, so no kernel rebuild
-was needed.  The old seed and final image were 512 MiB/`3edcb524...` but were
-not recoverable from the phone, host/Windows/WSL files or the public GitHub
-history; the replacement 256 MiB seed preserves the original 21H461 factory
-`/private/var` content and volume UUID, but the hardware tests show that even
-this seed does not yet boot cleanly.  The 512 MiB apfs-tool variant is the
-first suspect for the earlier 900E; the 256 MiB seed gets further but still
-fails.  The upstream-supported generator remains the macOS `hdiutil` workflow
-(`ye3912/apfs` or UniXNU's `scripts/make-data-seed.py`), and a proper 512 MiB
-seed or the old 512 MiB seed is still needed to match the old final image.
+was needed.
 
 The Linux XNU toolchain is installed by `external/unixnu/scripts/linux/setup-toolchain.py`
 to `/opt/unixnu-linux`. The product's legacy adapter exports `CLT_PREFIX` and the
