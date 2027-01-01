@@ -15,12 +15,18 @@ YouNiXNU build flow.
 | L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel SHA-256 `d67aedaf...`, with the legacy watchdog owner policy and AppleARMCPU xpu personality |
-| L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
-| L5 package/boot | Blocked on Data seed | The original `21H461-trustcache.bundle` was regenerated from the IPSW and is staged; `kebab-data-seed.dbr` is still missing |
+| L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
+| L5 package build | Verified | `m package` emits `boot.img` (12,296,192 B, SHA-256 `049a901d...`), `payload.img` (64 MiB, SHA-256 `380e478e...`), `kernel.macho` (`d67aedaf...`) and `package.manifest.json` |
+| L5 package/boot | Image built; hardware blocked on Data seed | `payload.json` has `trust_cache_sha256=7416ca4f...` but `data_ramdisk_sha256=null`; the image will stop at `KEBAB INIT: no Data seed`; platform seed is supplied via `UNIXNU_UNIQUE_CHIP_ID` and is not stored |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
 been copied to `.cache/firmware/live.dtb` (ignored by Git).
+
+The package preflight replaces `dtb/hardware.dtb` with that live tree before
+bootimg, because the OnePlus 8T ABL needs the phone's firmware FDT.  The
+1,841-byte format-2 ADT output is preserved as
+`dtb/hardware.dtb.adt-backup`; rerun `m dtb` to regenerate the ADT output.
 
 ## Layout
 
@@ -55,8 +61,13 @@ m dtb
 m kernel-prep
 m kernel
 m --dry-run package
-m package
+# m package requires a non-zero 8-hex platform seed; it is not stored in git.
+UNIXNU_UNIQUE_CHIP_ID=YOURSEED m package
 ```
+
+The package build in this workspace used the legacy development seed from the
+restored touch report; use the repository's real `UNIXNU_UNIQUE_CHIP_ID`
+secret when the original platform identity is required.
 
 ### Fresh-tree legacy build wrapper
 
@@ -126,6 +137,28 @@ header-v2 DTB field (the upstream legacy bootimg only appends the tree to the
 kernel).  The package preflight `scripts/apply-kebab-bootimg-patch.py` applies
 the patch from the legacy kebab device's `docs/patches/` to the staged
 legacy-tree `scripts/unixnu/bootimg.py` before bootimg runs.
+
+The package preflight `scripts/stage-kebab-firmware-dtb.py` first preserves the
+ADT DTB as `dtb/hardware.dtb.adt-backup` and then puts the live DTB at
+`dtb/hardware.dtb`, so the refactored bootimg path carries ABL's firmware FDT.
+
+### Package result (this workspace)
+
+- `boot.img`: 12,296,192 bytes, SHA-256
+  `049a901d7d398cab3fe386b63c355565ac2eeb8c945c1111b83a7a1e9a1b3413`
+- `payload.img`: 67,108,864 bytes, SHA-256
+  `380e478e3dd0fcd11f74a7e82e7d7777881e749b171445191ba4c9f957b8543f`
+- `kernel.macho`: 47,841,280 bytes, SHA-256
+  `d67aedafe77aa189cdbd74dcf61a7c32a95417f0f5b62ae458a06f6d16ea0835`
+- `boot.json`: header version 2, live DTB `8ba6ed34...`, firmware FD
+  `4401c5f8fa67e4a9ce8dfb093a61411f3579c95aa0ff73b62c8897174a1641c5`
+- `payload.json`: trust cache `7416ca4f...`, `data_ramdisk_sha256=null`,
+  `hardware_tested=false`
+
+The old port's hardware-validated final image had firmware FD `267c9dfd...`
+and kernel `d0787ff9...`; this refactor build's FD and kernel differ (host
+clang 23 / current repository touch source), so hardware boot is still
+unvalidated.
 
 ### Package host compiler
 
