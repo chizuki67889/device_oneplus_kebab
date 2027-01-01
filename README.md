@@ -18,7 +18,7 @@ YouNiXNU build flow.
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
 | L5 package build | Verified (clean/seeded builds) | Build17 (current `unixnu.local.toml`, clean empty 512 MiB seed) emits `boot.img` `7a36485a...`, `payload.img` `d24c53eb...`, `kernel.macho` `d67aedaf...`, FD `a07fcb3e...`, payload seed `c75ce61c...`; M0 no-seed package emits `boot.img` `0e27b802...`, `payload.img` `75478aed...`; historical build15 (512 apfs-tool) and build16 (256) outputs remain in the test log below |
 | L5 UEFI firmware | Known-good recovered; new rebuilds nondeterministic | Old FD `267c9dfd...` recovered; old and new FD samples loaded the new payload and printed XNU screen logs, so the FD is not the current boot blocker. Repeated/clean rebuilds still produce different FDs (`8a68f8e9...`, `102a0828...`, `dd7c30e9...`, `d4b60957...`, `828e10c0...`, `a07fcb3e...`); reproducible rebuild remains open |
-| L5 package/boot | Clean-seed M0/M2 prepared; not flashed | The old 2026-12-29 baseline used an empty 512 MiB APFS Data seed and populated `/private/var` through the kernel `var copy` from the read-only OS (`smfree 130632/131072`, `var copy dirs=165 files=39`). The clean empty 512 MiB seed is now current. M0 no-seed image `417bd02e...` and M2 clean-512 image `6be9be02...` are prepared with old FD, new kernel and live DTB; neither has been flashed since the stock restore. Prior 512 apfs-tool/256 tests failed before the USB console; hardware test permission is pending |
+| L5 package/boot | M0 no-seed tested; failure before USB start | The old 2026-12-29 baseline used an empty 512 MiB APFS Data seed and populated `/private/var` through the kernel `var copy` from the read-only OS (`smfree 130632/131072`, `var copy dirs=165 files=39`). The clean empty 512 MiB seed is now current. M0 no-seed image `417bd02e...` was flashed: no 1209 console and no 900E, stuck at the XNU screen log (Gemini case B: failure before `kebab_usb_start`). M1 early-USB diagnostic kernel is being built; M2 clean-512 image `6be9be02...` is prepared but not tested. Phone restored to stock after M0 |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -207,7 +207,10 @@ Clean 512 MiB seed and M0/M2 images (2027-01-01):
   `267c9dfd...`, new kernel `d67aedaf...`, live DTB, trust cache, clean empty
   512 MiB seed `c75ce61c...` (106,608 bytes, logical 512 MiB), ADT has
   `PackedRAMDisk` + `TrustCache`, `unixnu.toml` has `initrd`.
-- Neither M0 nor M2 has been flashed yet; the phone remains on stock ColorOS.
+- M0 was flashed and produced no 1209 console and no 900E (stuck at the XNU
+  screen log); the phone was restored to stock ColorOS.  M2 has not been
+  flashed; the M1 early-USB diagnostic kernel is being built from
+  `patches/xnu-10063/10063-kebab-early-usb.patch` (SHA `0ba2c627...`).
 
 The old port's hardware-validated final image used FD `267c9dfd...` and kernel
 `d0787ff9...`.  That exact FD survived in the ignored old checkout
@@ -220,6 +223,10 @@ Hardware boot tests (only `boot_a` was written; the stock backup is
 `.cache/images/stock-boot_a.original.img`, SHA-256 `cb4e546f...`, and was
 restored after each failure):
 
+- `kebab-boot-M0-noseed-oldfd.img` (SHA-256 `417bd02e...`; no seed, old FD,
+  new kernel): no 1209 console, no 900E; stuck at the XNU screen log.  This is
+  Gemini's case B, so the failure is before `kebab_usb_start()`; the seed is
+  not the sole cause.  M1 early-USB is the next diagnostic.
 - `kebab-boot-512seed-known-good-fd.img` (SHA-256 `3e283c05...`; old FD,
   new kernel, 512 MiB apfs-tool seed): reached the XNU screen log, never
   enumerated the 1209:0001 console, and fell to 900E in about 40 s.
@@ -238,8 +245,9 @@ kernel log; no XNU/KEBAB/panic record was persisted.  The XNU output was only
 visible on the phone screen; its last lines have not been captured yet.  The
 phone was restored to stock `boot_a` from
 `.cache/images/stock-boot_a.original.img` and is back on stock ColorOS; hardware
-testing was paused at the user's request.  The clean-seed M0/M2 images above are
-prepared but not flashed.
+testing was paused at the user's request.  M0 no-seed was subsequently tested
+without producing the USB console and the phone was restored to stock again;
+M1 early-USB is the next diagnostic, while M2 remains untested.
 
 The previous public 256 MiB seed and apfs-tool-grown 512 MiB seed both carried
 files and inconsistent APFS metadata (macOS 26 source, checkpoint/free-queue
