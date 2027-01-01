@@ -63,3 +63,40 @@ six touch patches on the current prepared kebab tree shows:
    API to XNU10063 and the 8 Pro board/geni interfaces.
 3. Add boot-arg/HID gating so synthetic HID remains the fallback.
 4. Build kernel/package and verify physical touch on the phone.
+
+
+## 2027-01-01 physical bring-up result
+
+- Recovered the pre-refactor driver from the DSH session log and integrated it as
+  the five `10063-kebab-touch-*` patches. The 51-patch XNU build (49 device +
+  2 SoC) and package build completed successfully.
+- Kernel SHA-256: `719fd7d6d1e13addcec8b40fb773afe67d57b6b7b6e03ef3d9e11b6f284b7785`.
+- With `sm8250-touch-hardware=1`, the driver reached:
+  - clocks, both rails, pins and GENI ready;
+  - identify `s3908-15.0.0`, application mode;
+  - app info 1079x2399, 10 objects, report config max 128;
+  - report program accepted at 40 bits/contact with z;
+  - HID device started and polling for reports.
+- Physical touch is still ineffective. The controller sends 28-byte touch
+  reports. `kebab_tcm_decode_report()` decodes five 40-bit objects and finds
+  24 trailing bits with non-zero data, so `s3908_report()` discards them
+  (`truncated_nonzero`). The occasional reports that do pass produce
+  impossible coordinates (for example x=4000 for a 1079-wide sensor).
+- Vendor fallback (`sm8250-touch-vendor=1`) was tested and did not work:
+  command `0x25` (get report config) returned empty status and the controller
+  produced no usable vendor reports. The repository was returned to the
+  program-based path; the phone currently runs that temporary vendor-mode boot
+  image (`d61d83b2...`) until the next flash.
+- Captures:
+  - `analysis/kebab-touch-program-boot-20270101.log` (program path)
+  - `analysis/kebab-touch-vendor-boot-20270101.log` (vendor diagnostic)
+  - `analysis/capture-kebab-usb.py` (requires `LOG!`; scans all `ttyACM*`)
+- Boot artifacts tested:
+  - `a2198ef7...` program path with hardware=1 (driver ran; touch decode failed)
+  - `d61d83b2...` vendor+dump diagnostic (currently flashed)
+  - old working synthetic boot backup: `31e7d582...`
+- Next: obtain the raw 28-byte report bytes (add a bounded raw dump or compare
+  against GFander's working hardware reports), determine whether the three
+  extra bytes are a header/timestamp or the controller is still using a
+  32-bit layout, fix the report program/decoder, rebuild kernel/package, and
+  retest physical touch.

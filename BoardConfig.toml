@@ -33,6 +33,7 @@ boot_args = [
     "smgop=1",
     "sm8250-synth-swipe=1",
     "sm8250-touch-hardware=1",
+    "sm8250-touch-dump=1",
     "sheng-touch-hid=1",
     "offline-key-events=1",
     "offline-legacy-gop=1",
