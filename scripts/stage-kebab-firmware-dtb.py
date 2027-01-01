@@ -5,6 +5,11 @@ The legacy kebab firmware preflight reads .cache/firmware/live.dtb from the
 package legacy tree.  The package runner isolates that cache, so copy the
 workspace live DTB (staged as kebab-assets/live.dtb in the legacy device)
 there before the legacy preflight runs.
+
+The refactored package runner otherwise passes its own format-2
+dtb/hardware.dtb to the legacy bootimg step.  The kebab boot image requires the
+phone's live tree instead; move that build-only DTB aside so bootimg falls back
+to board.toml's [bootimg] dtb, which the legacy preflight fills with live.dtb.
 """
 from __future__ import annotations
 
@@ -45,6 +50,17 @@ def main() -> int:
         print(f"kebab live DTB staged: {target} (sha256 {digest})")
     else:
         print(f"kebab live DTB already staged: {target}")
+    # The new build's format-2 hardware.dtb feeds the ADT, not ABL's firmware
+    # FDT.  The package runner would pass it to bootimg if it remains here;
+    # keep it as a backup and let the old board's live-DTB path win.
+    out_dir = Path.cwd().parents[1]
+    hardware = out_dir / "dtb" / "hardware.dtb"
+    if hardware.is_file():
+        backup = hardware.with_name("hardware.dtb.adt-backup")
+        if backup.exists():
+            backup.unlink()
+        hardware.replace(backup)
+        print(f"new-build ADT DTB moved aside for the live firmware FDT: {backup}")
     return 0
 
 
