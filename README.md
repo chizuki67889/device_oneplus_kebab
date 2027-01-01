@@ -15,7 +15,8 @@ YouNiXNU build flow.
 | L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Pending | Linux XNU toolchain install and the final legacy-adapter kernel build are in progress |
-| L5 package/boot | Pending | UEFI/package/firmware/userland port still to be wired |
+| L5 package config | Verified (dry-run) | `m --dry-run package` plans firmware-preflight, kernel staging, payload, firmware and boot image; UEFI/EDK2 pins staged |
+| L5 package/boot | Pending | Real firmware/package build and hardware boot still to be run |
 
 The live device tree is `kebab.dtb` at the workspace root (SHA-256
 `8ba6ed34b8396102eac4d95769c56317aece50cf95b69cd3d98aa8353b27f293`); it has
@@ -53,6 +54,8 @@ m nothing
 m dtb
 m kernel-prep
 m kernel
+m --dry-run package
+m package
 ```
 
 The Linux XNU toolchain is installed by `external/unixnu/scripts/linux/setup-toolchain.py`
