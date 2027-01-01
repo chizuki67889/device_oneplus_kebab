@@ -51,16 +51,20 @@ def main() -> int:
     else:
         print(f"kebab live DTB already staged: {target}")
     # The new build's format-2 hardware.dtb feeds the ADT, not ABL's firmware
-    # FDT.  The package runner would pass it to bootimg if it remains here;
-    # keep it as a backup and let the old board's live-DTB path win.
+    # FDT.  The legacy bootimg expects the board's live-DTB path, but the
+    # refactored runner passes dtb/hardware.dtb when it exists.  Preserve the
+    # original ADT copy once, then put the live tree at that path so the
+    # refactored bootimg carries the phone's firmware FDT.
     out_dir = Path.cwd().parents[1]
-    hardware = out_dir / "dtb" / "hardware.dtb"
-    if hardware.is_file():
-        backup = hardware.with_name("hardware.dtb.adt-backup")
-        if backup.exists():
-            backup.unlink()
-        hardware.replace(backup)
-        print(f"new-build ADT DTB moved aside for the live firmware FDT: {backup}")
+    dtb_dir = out_dir / "dtb"
+    dtb_dir.mkdir(parents=True, exist_ok=True)
+    hardware = dtb_dir / "hardware.dtb"
+    backup = dtb_dir / "hardware.dtb.adt-backup"
+    if hardware.is_file() and sha256(hardware) != digest and not backup.is_file():
+        shutil.copyfile(hardware, backup)
+    if not hardware.is_file() or sha256(hardware) != digest:
+        shutil.copyfile(source, hardware)
+        print(f"live DTB written to the refactored bootimg path: {hardware} (sha256 {digest})")
     return 0
 
 
