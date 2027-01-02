@@ -31,10 +31,40 @@ The org-standard `legacy_adapter` build scripts remain, matching
   `kernel_common` pinned to the `uck-10063` base `9b7036a`)
 - `uck-10063` branch: <https://github.com/chizuki67889/kernel_common/tree/uck-10063>
   (base tree identical to Apple `xnu-10063.141.1`; YouNiXNU org branch pending)
+- S3908 touch recovery branch: `port/s3908-touch` in this device repository and
+  `chizuki67889/UniXNU-kebab` (pushed, no PR opened).
 - `sm8250_common` SoC repository: <https://github.com/chizuki67889/sm8250_common>
   (`0acf422`; aligned with the YouNiXNU org SoC common layout)
 - The repositories remain under `chizuki67889` until the YouNiXNU org transfer;
   the local manifests keep `remote="chizuki"` for now and carry the switch note.
+
+## S3908 physical touch status (2027-01-02)
+
+The pre-refactor S3908 driver was recovered from the development session and
+integrated on the `port/s3908-touch` branch as five `10063-kebab-touch-*`
+patches (44 base kebab patches + 5 = 49; 51 effective with the two SoC
+patches). The branch is pushed in this repository and in
+`chizuki67889/UniXNU-kebab`; no PR has been opened.
+
+Kernel and package builds pass; the current touch kernel SHA-256 is
+`719fd7d6d1e13addcec8b40fb773afe67d57b6b7b6e03ef3d9e11b6f284b7785`. With
+`sm8250-touch-hardware=1` the boot log reaches clocks, both rails, pins, GENI,
+identify (`s3908-15.0.0`), app info (1079x2399, 10 objects), report config
+accepted at 40 bits/contact with z, HID startup and report polling. Physical
+touch is **not verified**: the 28-byte touch reports decode as five 40-bit
+objects plus 24 nonzero trailing bits and are therefore discarded; the few
+reports that pass contain impossible coordinates.
+
+The `sm8250-touch-vendor=1` diagnostic was also tested and failed: command
+`0x25` returned only empty status. The repository is back on the program-based
+path and sets `sm8250-touch-hardware=1` plus `sm8250-touch-dump=1`. The last
+flashed phone image is still the temporary vendor-diagnostic boot
+`d61d83b2...`; the old synthetic boot backup is `31e7d582...`.
+
+See `touch/PORTING.md`, `analysis/kebab-touch-program-boot-20270101.log`,
+`analysis/kebab-touch-vendor-boot-20270101.log`, and
+`analysis/capture-kebab-usb.py`. The USB console only releases logs after the
+host sends `LOG!`; the capture helper scans all `ttyACM*` nodes.
 
 ## Boot result: UFS userdata restored after the stock ColorOS wipe (2027-01-01)
 
@@ -64,8 +94,8 @@ enumerated `1209:0001`, and the operator confirmed **SpringBoard**. The
 (SHA-256 `2b3515df...`, 13m36s) and the current-pin package rebuilt
 (kernel `2b3515df...`, payload `78a53611...`, boot `4d036fdb...`, FD
 `bda861a4...`, clean 512 seed `c75ce61c...`); that current-pin `boot_a`
-also reached **SpringBoard**. The phone currently runs the current-pin boot
-image over the same restored userdata. The prior working boot image
+also reached **SpringBoard**. At that checkpoint the phone ran the current-pin
+boot image over the same restored userdata. The prior working boot image
 `3483cd8e...` remains saved in `.kebab-proprietary/images/`.
 
 The build at `49ece72` had a vroot-hash step that incorrectly required the OS
@@ -104,9 +134,10 @@ The native UCK rebuild completed with `kernel_common` on the `uck-10063` base
 - `userdata-root.img`: `f7c29dc9ce667c4f9d4199fbf322028e41686edaf0075869d3fdc2b22689775d`
 
 The new boot image is saved as
-`.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`. The phone
-still runs the prior image (kernel `2b3515df...`, boot `4d036fdb...`); the UCK
-boot/package has not been flashed or boot-tested yet.
+`.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`. That UCK
+boot was subsequently flashed during the S3908 bring-up; the last flashed image
+is the temporary vendor-diagnostic touch boot `d61d83b2...`, and the baseline
+remains available for rollback (see the S3908 status section above).
 
 Apple inputs, private stock backups, test images, and EDL tools remain
 outside the declared repositories in the workspace `.kebab-proprietary/`
@@ -114,12 +145,16 @@ directory. Only the small live firmware DTB (`firmware/live.dtb`) and the
 local payload path configuration (`unixnu.local.toml`) are tracked in this
 repository.
 
-## Status (2027-01-01)
+## Build status (2027-01-01 baseline)
+
+The S3908 touch branch adds five patches (49 device patches total); its build
+and current phone state are in the section above. The rows below record the
+non-touch baseline.
 
 | Stage | State | Notes |
 | --- | --- | --- |
 | L1 config | Verified | `lunch uni_kebab-ipados17-reference`; `m nothing` |
-| L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 kebab device patches |
+| L2 source/patch tree | Verified | `m kernel-prep`; XNU 10063.141.1; SM8250 SoC 2 patches + 44 base kebab device patches (49 with the S3908 touch branch; see above) |
 | L3 DTB/ADT | Verified | `m dtb`; 1,841-byte hardware DTB, 22-node normalized ADT |
 | L4 kernel | Verified | `m kernel` passes (bootstrap, 20 archives, link, prelink); final kernel SHA-256 `d67aedaf...`, with the legacy watchdog owner policy and AppleARMCPU xpu personality |
 | L5 package config | Verified | `m --dry-run package` and real `m package` pass; firmware-preflight, kernel staging, payload, firmware and boot image are wired |
@@ -254,7 +289,8 @@ the current repository `NativeHidInput.cpp` hash `0445e5...` as well as the old
 workspace's `7effbe...` hash.  The two are the same C++ logic: the old hash is
 exactly the current 20,809-byte file converted from LF to CRLF (21,129 bytes),
 verified in this workspace.  Both pass the helper's 21H461 instruction/ABI
-checks and compile; there is no missing touch source.
+checks and compile; there is no missing `NativeHidInput.cpp` source. The S3908
+kernel driver is a separate asset and is covered by the S3908 status section.
 
 The legacy boot image needs the kebab `unixnu-bootimg-dtb.patch` for ABL's
 header-v2 DTB field (the upstream legacy bootimg only appends the tree to the
@@ -301,9 +337,10 @@ blocker; reproducible firmware rebuild is still open.
 Clean 512 MiB seed and M0/M2 images (2027-01-01):
 
 - `7effbe160d96074738f94f0fe7f223e1203d968cd840a0b6b9e4a88a3fb4711a` is not a
-  missing touch source: it is exactly the current 20,809-byte
+  missing `NativeHidInput.cpp` source: it is exactly the current 20,809-byte
   `package/NativeHidInput.cpp` (`0445e5...`) with CRLF instead of LF (21,129
-  bytes, identical C++). The old touch-source search is closed.
+  bytes, identical C++). The old `NativeHidInput.cpp` search is closed; the
+  S3908 kernel driver was recovered separately on 2027-01-02.
 - The 2026-12-29 successful baseline's Data seed was an **empty** 512 MiB APFS
   volume, not the public sirius seed with 39 files: its log shows
   `largest xid 1`, `smfree 130632/131072`, `volname Data`, `vol-uuid 3CA97C2F...`,
@@ -337,8 +374,9 @@ The old port's hardware-validated final image used FD `267c9dfd...` and kernel
 `d0787ff9...`.  That exact FD survived in the ignored old checkout
 `Mu-Silicium/Build/kebabPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd` and was copied
 to `.kebab-proprietary/inputs/SILICIUM_UEFI.267c9dfd.fd`.  The old final image, old kernel
-`d0787ff9...` and old 512 MiB seed were not recovered; the old touch source is
-not missing (it is the CRLF form of the current source above).
+`d0787ff9...` and old 512 MiB seed were not recovered; the old
+`NativeHidInput.cpp` source is not missing (it is the CRLF form of the current
+source above). The S3908 kernel driver is covered by the status section above.
 
 Hardware boot tests (only `boot_a` was written; the stock backup is
 `.kebab-proprietary/images/stock-boot_a.original.img`, SHA-256 `cb4e546f...`, and was
@@ -448,8 +486,8 @@ recoverable from the phone or the available host/Windows/WSL files.  The old
 validated UEFI FD `267c9dfd...` was found separately in the old
 `Mu-Silicium/Build` checkout and was used by the diagnostic images.  The old
 final image, old kernel `d0787ff9...` and old 512 MiB seed are still missing;
-the old touch source is not missing (`7effbe...` is the CRLF form of the
-current `0445e5...` source).
+the old `NativeHidInput.cpp` source is not missing (`7effbe...` is the CRLF
+form of the current `0445e5...` source).
 
 The successful 2026-12-29 baseline's Data seed was an **empty** 512 MiB APFS
 volume: its log shows `largest xid 1`, `smfree 130632/131072`, `volname Data`,

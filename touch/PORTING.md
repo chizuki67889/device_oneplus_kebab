@@ -1,7 +1,9 @@
 # S3908 physical touch reconstruction
 
 The original kebab XNU 10063 touch implementation was lost during the workspace
-migration. This branch reconstructs it from the surviving references.
+migration. It was recovered from the development session log and integrated as
+the five `10063-kebab-touch-*` patches; this document records the reconstruction
+and the current bring-up state.
 
 ## References
 
@@ -15,6 +17,9 @@ migration. This branch reconstructs it from the surviving references.
 
 - `KebabTouchTcm.c/.h` and `KebabTouchTcmHostTests.c` from GFander.
 - Host tests: 193 checks, 0 failures.
+- The five recovered kernel patches are integrated in the device branch; the
+  kernel/package build passes and the boot bring-up reaches HID polling. See
+  the bring-up result below.
 
 ## Lost 10063 patch composition
 
@@ -55,14 +60,21 @@ six touch patches on the current prepared kebab tree shows:
 - Keep `KebabTouchTcm` program-based TCM path; do not switch to Salami's
   TouchComm v1 blob.
 
-## Next steps
+## Remaining work
 
-1. Port 8 Pro's board/power/GeniI2c/HID base to the current UCK10063 kebab tree
-   with the 16 KiB fixes above.
-2. Replace the 8 Pro probe path with the GFander S3908 TCM driver, adapting the
-   API to XNU10063 and the 8 Pro board/geni interfaces.
-3. Add boot-arg/HID gating so synthetic HID remains the fallback.
-4. Build kernel/package and verify physical touch on the phone.
+Physical touch is still not verified. The driver brings up through clocks,
+rails, pins, identify, app info, report config and HID polling, but 28-byte
+touch reports are decoded as five 40-bit objects plus 24 trailing bits and
+discarded. Next:
+
+1. Capture raw 28-byte reports (add a bounded raw dump or compare with GFander's
+   working hardware report logs).
+2. Determine whether the 24 trailing bits are a header/timestamp or whether the
+   controller still uses a 32-bit report layout.
+3. Fix the report program/decoder, rebuild kernel/package, flash `boot_a`, and
+   verify taps, edge swipes, multi-touch and idle stability.
+4. Keep the synthetic HID path as the fallback when
+   `sm8250-touch-hardware=1` is absent.
 
 
 ## 2027-01-01 physical bring-up result

@@ -18,9 +18,10 @@ Kernel base：`kernel/common`（UCK `uck-10063`，base `9b7036a`，XNU 10063.141
 ## 当前状态
 
 - 手机当前可启动至 **SpringBoard**（iPadOS 17.7.11 / XNU 10063），UFS `userdata` 已用 `m userdata` 重建并恢复。
-- Native UCK kernel/package/userdata 已重建完成（kernel `a7f895dc...`、boot `31e7d582...`、payload `01a4dd35...`、userdata `f7c29dc9...`）；新 boot 存于 `.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`。
-- 手机目前仍跑旧 image（kernel `2b3515df...`、boot `4d036fdb...`）；UCK 新 boot 尚未刷机或实测。
-- 物理 S3908 touch、GPU/Metal、Wi‑Fi、audio、cellular 仍未完成；启动触控为 synthetic HID。
+- Native UCK kernel/package/userdata 已重建完成（kernel `a7f895dc...`、boot `31e7d582...`、payload `01a4dd35...`、userdata `f7c29dc9...`）；新 boot 存于 `.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`，并已在 S3908 触控工作中刷入实测。
+- **S3908 物理触控**：pre-refactor driver 已从开发 session 恢复，整合为五个 `10063-kebab-touch-*` patches（设备 patch 44+5=49，SoC 2 个；当前 touch kernel `719fd7d6...`）。boot log 确认 clocks、rails、pins、GENI、identify `s3908-15.0.0`、app info、report config（40 bits/contact + z）、HID startup 与 report polling 都成功。
+- 但 physical touch **仍未验证**：28-byte touch report 被解成五个 40-bit object + 24 trailing bits 后丢弃。`sm8250-touch-vendor=1` 也测试失败，repo 已回到 program path（`sm8250-touch-hardware=1` + `sm8250-touch-dump=1`）；手机目前仍跑临时 vendor diagnostic boot `d61d83b2...`，旧 synthetic boot 备份为 `31e7d582...`。
+- GPU/Metal、Wi‑Fi、audio、cellular 仍未完成；启动触控保留 synthetic HID fallback。触控详情见 `touch/PORTING.md`，日志见 `analysis/kebab-touch-program-boot-20270101.log` 与 `analysis/kebab-touch-vendor-boot-20270101.log`。
 - 仍使用旧 `UniXNU-kebab` hardware/package tree 作为 refactored build 的 legacy adapter。
 
 ## 发布与 PR
@@ -30,6 +31,7 @@ Kernel base：`kernel/common`（UCK `uck-10063`，base `9b7036a`，XNU 10063.141
 - iPadOS 17 OS profile PR #2：待 review（<https://github.com/YouNiXNU/manifest/pull/2>）
 - Native UCK manifest branch：`chizuki67889/manifest` `kebab-uck`（`e8b0234`，含 `ipados17` profile、官方 build pin `fe23ba0` 与 `kernel_common` `uck-10063` base `9b7036a`）
 - `uck-10063` branch：<https://github.com/chizuki67889/kernel_common/tree/uck-10063>（base tree 与 Apple `xnu-10063.141.1` 相同；等待 YouNiXNU org 建 branch）
+- S3908 触控分支：`port/s3908-touch`（此 device repo 与 `chizuki67889/UniXNU-kebab`，已 push，未开 PR）
 - SoC repo：`chizuki67889/sm8250_common`（`0acf422`；等待 org 收錄）
 - 仓库目前仍在 `chizuki67889` 下；local manifests 暂时使用 `remote="chizuki"`，转入 YouNiXNU org 后切换为 `younixnu`。
 
