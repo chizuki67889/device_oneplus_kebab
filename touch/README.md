@@ -11,8 +11,10 @@ The copy here imports the host-tested module from
 `package/KebabTouchTcmHostTests.c`; BSD-2-Clause-Patent). It is synced into the
 kebab XNU 10063 kernel as `kebab_touch_tcm.c/h` by
 `10063-kebab-touch-tcm.patch`; the driver patches and current bring-up results
-are in [`PORTING.md`](PORTING.md). The 193 host checks pass; the remaining
-bring-up issue is touch-report decoding, recorded in `PORTING.md`.
+are in [`PORTING.md`](PORTING.md). The 193 host checks pass; the TCM wire
+helper was additionally exercised for payload lengths 0/5/24/28/46/60/61/62/128
+and a bad `0x5a` pad. Touch-report decoding is resolved on 2027-01-02 with the
+7-byte record layout (`sm8250-touch-report-style=2`).
 
 Run the host checks with:
 

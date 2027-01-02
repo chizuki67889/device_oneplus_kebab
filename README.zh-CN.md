@@ -19,9 +19,10 @@ Kernel base：`kernel/common`（UCK `uck-10063`，base `9b7036a`，XNU 10063.141
 
 - 手机当前可启动至 **SpringBoard**（iPadOS 17.7.11 / XNU 10063），UFS `userdata` 已用 `m userdata` 重建并恢复。
 - Native UCK kernel/package/userdata 已重建完成（kernel `a7f895dc...`、boot `31e7d582...`、payload `01a4dd35...`、userdata `f7c29dc9...`）；新 boot 存于 `.kebab-proprietary/images/kebab-boot-uck10063-512clean-newfd.img`，并已在 S3908 触控工作中刷入实测。
-- **S3908 物理触控**：pre-refactor driver 已从开发 session 恢复，整合为五个 `10063-kebab-touch-*` patches（设备 patch 44+5=49，SoC 2 个；当前 touch kernel `719fd7d6...`）。boot log 确认 clocks、rails、pins、GENI、identify `s3908-15.0.0`、app info、report config（40 bits/contact + z）、HID startup 与 report polling 都成功。
-- 但 physical touch **仍未验证**：28-byte touch report 被解成五个 40-bit object + 24 trailing bits 后丢弃。`sm8250-touch-vendor=1` 也测试失败，repo 已回到 program path（`sm8250-touch-hardware=1` + `sm8250-touch-dump=1`）；手机目前仍跑临时 vendor diagnostic boot `d61d83b2...`，旧 synthetic boot 备份为 `31e7d582...`。
-- GPU/Metal、Wi‑Fi、audio、cellular 仍未完成；启动触控保留 synthetic HID fallback。触控详情见 `touch/PORTING.md`，日志见 `analysis/kebab-touch-program-boot-20270101.log` 与 `analysis/kebab-touch-vendor-boot-20270101.log`。
+- **S3908 物理触控已可用**：pre-refactor driver 已从开发 session 恢复，整合为五个 `10063-kebab-touch-*` patches（设备 patch 44+5=49，SoC 2 个；最终 touch kernel `48558f9e...`、boot `acec0a1d...`）。boot log 确认 clocks、rails、pins、GENI、app info、HID startup、report polling 都成功；单指触控已在 SpringBoard 验证，延迟可接受，HID down/up 与合法坐标正常。
+- 10063 firmware 的 touch report 是 **7-byte header（`a5 03` + 5 bytes）+ N 个 7-byte records**，每个 record 前 2 bytes 前缀、后 5 bytes 是 40-bit contact；payload 长度 7/14/21/28/35/42 对应 N=0..5。`sm8250-touch-report-style=2` 解这个 layout；旧的 5-byte decoder 只有在多指数据偶然对齐时才工作，所以先前看起来需要多指。最终 boot args 是 `sm8250-touch-hardware=1`、`sm8250-touch-enable-report=1`、`sm8250-touch-report-style=2`（`sm8250-touch-dump=1` 仅供诊断）。`0x25` GET_REPORT_CONFIG 在这版 firmware 只回 empty status，driver 会用未补零的 13-byte program 重试；`0x05` enable report 仍必需。
+- `sm8250-touch-vendor=1` 是先前失败的诊断，不在当前路径。手机目前跑最终 boot `acec0a1d...`，旧 synthetic boot 备份为 `31e7d582...`。
+- GPU/Metal、Wi‑Fi、audio、cellular 仍未完成；`sheng-touch-hid=1` / `sm8250-synth-swipe=1` 保留为未启用硬件触控时的 fallback。触控详情见 `touch/PORTING.md`；成功日志见 `analysis/kebab-touch-style2-success-20270102.log` 与 `analysis/kebab-touch-final-boot-20270102.log`，历史失败日志见 `analysis/kebab-touch-program-boot-20270101.log`、`analysis/kebab-touch-vendor-boot-20270101.log`。
 - 仍使用旧 `UniXNU-kebab` hardware/package tree 作为 refactored build 的 legacy adapter。
 
 ## 发布与 PR

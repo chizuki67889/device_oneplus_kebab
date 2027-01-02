@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/bsd/dev/GeniI2c.c
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,226 @@
 +/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 +#include "GeniI2c.h"
 +
@@ -20,6 +20,10 @@
 +    wr(g, GENI_TX_PACK0, 0x7f8fe); wr(g, GENI_TX_PACK1, 0xffefe);
 +    wr(g, GENI_RX_PACK0, 0x7f8fe); wr(g, GENI_RX_PACK1, 0xffefe);
 +    wr(g, GENI_BYTE_GRAN, 0);
++    uint32_t depth = (rd(g, GENI_HW_PARAM_0) >> 16) & 0x3fu;
++    if (depth == 0 || depth > 32u) depth = 16u;
++    wr(g, GENI_RX_WATERMARK, depth - 1u);
++    wr(g, GENI_RX_RFR_WATERMARK, depth);
 +    wr(g, GENI_TX_WATERMARK, 0);
 +    wr(g, GENI_M_IRQ_CLEAR, 0xffffffffu);
 +    /* Exactly the bits this core handles: one the boot loader left enabled (RX watermark, RX last) would hold the level line up. */
@@ -194,8 +198,13 @@
 +int geni_i2c_poll(GeniI2c *g)
 +{
 +    const uint32_t status = rd(g, GENI_M_IRQ_STATUS);
++    if (g->phase == GeniIdle) {
++        if (status) wr(g, GENI_M_IRQ_CLEAR, status);
++        return GeniPending;
++    }
++    int res = geni_i2c_event(g, status);
 +    if (status) wr(g, GENI_M_IRQ_CLEAR, status);
-+    return g->phase == GeniIdle ? GeniPending : geni_i2c_event(g, status);
++    return res;
 +}
 +
 +int geni_i2c_timeout(GeniI2c *g)
@@ -220,7 +229,7 @@
 +}
 --- /dev/null
 +++ b/bsd/dev/GeniI2c.h
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,112 @@
 +/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 +/* One register transfer at a time on a Qualcomm GENI serial engine running the I2C firmware, as an event-driven state machine: the owner
 + * starts a transfer, then feeds the engine's M_IRQ status (from its interrupt handler or a timer poll) until the transfer is done or
@@ -257,6 +266,8 @@
 +#define GENI_RX_FIFO_STATUS 0x804u
 +#define GENI_TX_WATERMARK 0x80cu
 +#define GENI_RX_WATERMARK 0x810u
++#define GENI_RX_RFR_WATERMARK 0x814u
++#define GENI_HW_PARAM_0 0xe24u
 +#define GENI_SE_IRQ_EN 0xe1cu
 +
 +/* M_IRQ bits. */

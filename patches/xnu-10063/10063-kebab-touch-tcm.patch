@@ -1015,10 +1015,9 @@
 + * Synaptics TCM continued-read and continued-command transactions.
 + *
 + * Every non-empty continuation on a read has its own a5/03 prefix.  A
-+ * zero-length answer has no payload; on this firmware its pad (if present) is
-+ * left for the caller's header resynchronisation instead of being read here.
-+ * The final pad is never application data and different firmware revisions
-+ * put different bytes there, so the byte is consumed but not interpreted.  A
++ * zero-length answer has no payload; when its final pad would require a
++ * one-byte transfer, the transfer is omitted and the pad is synthesized.
++ * The final pad is never application data and must be the vendor 0x5a.  A
 + * write larger than one GENI FIFO transaction is split with the vendor
 + * CONTINUE_WRITE code 0x01 and keeps the original command length in its first
 + * three bytes.  The caller serializes the complete message.
@@ -1051,10 +1050,11 @@
 +		    KEBAB_TCM_WIRE_CHUNK - 2 : remaining;
 +
 +		if (bytes == 1) {
-+			/* Zero-length answer: no body bytes to read. */
++			/* This can only be the trailing pad, never a payload byte. */
 +			if (offset != length) {
 +				return -1;
 +			}
++			out[offset] = KEBAB_TCM_PADDING;
 +			return 0;
 +		}
 +		if (read(context, chunk, bytes + 2) ||
@@ -1067,7 +1067,7 @@
 +		offset += bytes;
 +		remaining -= bytes;
 +	}
-+	return 0;
++	return out[length] == KEBAB_TCM_PADDING ? 0 : -1;
 +}
 +
 +/*

@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/bsd/dev/Sm8250TouchBoard.c
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,299 @@
 +/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 +/*
 + * OnePlus 8T (kebab) board wiring for the Synaptics S3908 on QUPv3 SE13.
@@ -133,8 +133,11 @@
 +	const uint32_t fw = read_reg(engine, GENI_FW_REVISION);
 +	const uint32_t status = read_reg(engine, 0x40);
 +	const uint32_t irq = read_reg(engine, GENI_M_IRQ_STATUS);
++	const uint32_t param0 = read_reg(engine, 0xe24);
 +
-+	printf("S3908 engine: fw=%x status=%x irq=%x\n", fw, status, irq);
++	printf("S3908 engine: fw=%x status=%x irq=%x param0=%x "
++	    "(tx_depth=%u width=%u)\n", fw, status, irq, param0,
++	    (param0 >> 16) & 0x3fu, (param0 >> 24) & 0x3fu);
 +	if (((fw >> 8) & 0xff) != GENI_PROTO_I2C || (status & 0x1001) || irq ||
 +	    (read_reg(engine, GENI_IF_DISABLE) & 1) ||
 +	    read_reg(engine, 0xe18) ||
@@ -299,7 +302,7 @@
 +}
 --- /dev/null
 +++ b/bsd/dev/Sm8250TouchS3908.c
-@@ -0,0 +1,1183 @@
+@@ -0,0 +1,1402 @@
 +/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 +/*
 + * Synaptics S3908 touch controller on QUPv3 SE13, I2C address 0x4b.
@@ -357,7 +360,6 @@
 +	S3908GlobalMaxY = 3200,
 +	S3908CommandAttempts = 80,
 +	S3908CmdEnableReport = 0x05u,
-+	S3908CmdExitDeepSleep = 0x2du,
 +	S3908CmdNormalMode = 0x24u,
 +	S3908CmdRunApplicationFirmware = 0x14u,
 +	S3908CmdGetReportConfig = 0x25u,
@@ -379,9 +381,15 @@
 +	uint32_t reports, downs, ups, bad_reports, bad_headers;
 +	uint32_t bad_padding;
 +	uint32_t published;
++	uint32_t raw11_dumps;
 +	int verbose;
 +	int vendor;
++	int legacy_read;
++	int enable_report;
++	int report_style;
 +	uint8_t last_header[KEBAB_TCM_HEADER_SIZE];
++	uint8_t last_raw_header[KEBAB_TCM_HEADER_SIZE];
++	uint8_t last_pad;
 +	uint8_t last_payload[24];
 +} S3908State;
 +
@@ -419,6 +427,18 @@
 +	if (reg != GENI_SE_IRQ_EN) {
 +		s->boardIo.write(s->boardIo.ctx, reg, value);
 +	}
++}
++
++static void
++s3908_hex(const char *tag, const uint8_t *buf, uint32_t len, uint32_t limit)
++{
++	uint32_t n = len < limit ? len : limit;
++
++	printf("S3908 %s (%uB):", tag, len);
++	for (uint32_t i = 0; i < n; ++i) {
++		printf(" %02x", buf[i]);
++	}
++	printf("\n");
 +}
 +
 +static int
@@ -460,29 +480,36 @@
 +	if (geni_i2c_start_write_bytes(bus, bytes, length) != 0) {
 +		return -1;
 +	}
-+	return s3908_wait(bus, 50000u) == GeniDone ? 0 : -1;
++	if (s3908_wait(bus, 50000u) != GeniDone) {
++		return -1;
++	}
++	delay(200);
++	return 0;
 +}
 +
 +/*
-+ * Read one complete TCM message the way the newer S3908 firmware (Salami /
-+ * OnePlus 9RT) expects: the first 64-byte transaction carries the header and
-+ * the first 60 payload bytes, and any remainder is read as a5/03 continuation
-+ * chunks.  Reading only the header and then the body causes this firmware to
-+ * prepend a5/03 to the body (or replay a zero-length status forever), so the
-+ * split read path is deliberately replaced here.
-+ *
-+ * Returns 1 for one message, 0 for an idle bus, -1 for a framing/I2C error.
++ * Legacy one-shot transaction reader.  It is retained behind a boot argument
++ * so the same kernel can compare the historic 64-byte read with the split
++ * status/report reader.  It reads header and first body bytes together, then
++ * uses a5/03 continuation frames for bytes after the first 60.
 + */
 +static int
-+s3908_read_message(kebab_tcm_header *header, uint8_t *payload,
-+    uint32_t capacity)
++s3908_read_message_legacy(kebab_tcm_header *header, uint8_t *payload,
++    uint32_t capacity, uint8_t raw_hdr[KEBAB_TCM_HEADER_SIZE],
++    uint8_t *pad_out)
 +{
 +	uint8_t chunk[KEBAB_TCM_WIRE_CHUNK];
 +	uint32_t have;
 +	kebab_tcm_status status;
 +
++	if (pad_out != NULL) {
++		*pad_out = 0;
++	}
 +	if (s3908_wire_read(&g.bus, chunk, sizeof(chunk)) != 0) {
 +		return -1;
++	}
++	if (raw_hdr != NULL) {
++		memcpy(raw_hdr, chunk, KEBAB_TCM_HEADER_SIZE);
 +	}
 +	if (chunk[0] != KEBAB_TCM_MARKER) {
 +		return 0;
@@ -491,25 +518,90 @@
 +	if (status != KEBAB_TCM_OK || header->code > 0x1fu) {
 +		return -1;
 +	}
-+	if (header->payload_len > capacity) {
++	if (header->payload_len + 1u > capacity) {
 +		return -1;
 +	}
-+	have = header->payload_len < sizeof(chunk) - 4 ?
-+	    header->payload_len : sizeof(chunk) - 4;
++	have = header->payload_len < sizeof(chunk) - 4u ?
++	    header->payload_len : sizeof(chunk) - 4u;
 +	memcpy(payload, chunk + 4, have);
 +	while (have < header->payload_len) {
 +		uint8_t body[KEBAB_TCM_WIRE_CHUNK];
 +		uint32_t part = header->payload_len - have;
 +
-+		if (part > sizeof(body) - 3) {
-+			part = sizeof(body) - 3;
++		if (part > sizeof(body) - 3u) {
++			part = sizeof(body) - 3u;
 +		}
-+		if (s3908_wire_read(&g.bus, body, part + 2) != 0 ||
++		if (s3908_wire_read(&g.bus, body, part + 2u) != 0 ||
 +		    body[0] != KEBAB_TCM_MARKER || body[1] != 0x03u) {
 +			return -1;
 +		}
 +		memcpy(payload + have, body + 2, part);
 +		have += part;
++	}
++	if (pad_out != NULL && header->payload_len < sizeof(chunk) - 4u) {
++		*pad_out = chunk[4u + header->payload_len];
++	}
++	return 1;
++}
++
++/*
++ * Read one complete TCM transaction: exactly four header bytes, then either
++ * the continued body for a command status (< 0x10) or the raw body for a
++ * report (>= 0x10).  The status wire helper validates every a5/03 continuation
++ * prefix and the final 0x5a pad; report bodies are raw and must not be treated
++ * as continuation frames.
++ *
++ * Returns 1 for one message (including header-only IDLE/BUSY), 0 for an idle
++ * bus, and negative values for I2C/framing failures.
++ */
++static int
++s3908_read_message(kebab_tcm_header *header, uint8_t *payload,
++    uint32_t capacity, uint8_t raw_hdr[KEBAB_TCM_HEADER_SIZE],
++    uint8_t *pad_out)
++{
++	uint8_t hdr[KEBAB_TCM_HEADER_SIZE];
++	kebab_tcm_status status;
++
++	if (g.legacy_read) {
++		return s3908_read_message_legacy(header, payload, capacity,
++		    raw_hdr, pad_out);
++	}
++	if (pad_out != NULL) {
++		*pad_out = 0;
++	}
++	if (s3908_wire_read(&g.bus, hdr, sizeof(hdr)) != 0) {
++		return -1;
++	}
++	if (raw_hdr != NULL) {
++		memcpy(raw_hdr, hdr, sizeof(hdr));
++	}
++	if (hdr[0] != KEBAB_TCM_MARKER) {
++		return 0;
++	}
++	status = kebab_tcm_header_parse(hdr, header);
++	if (status != KEBAB_TCM_OK || header->code == 0x03u) {
++		return -2;
++	}
++	if (header->code == 0x00u || header->code == 0x02u) {
++		header->payload_len = 0;
++		return 1;
++	}
++	if (header->payload_len + 1u > capacity) {
++		return -2;
++	}
++	if (header->code < KEBAB_TCM_REPORT_IDENTIFY) {
++		if (kebab_tcm_wire_body(header->payload_len, payload, capacity,
++		    s3908_wire_read, &g.bus) != 0) {
++			return -3;
++		}
++	} else {
++		if (s3908_wire_read(&g.bus, payload,
++		    header->payload_len + 1u) != 0) {
++			return -3;
++		}
++	}
++	if (pad_out != NULL) {
++		*pad_out = payload[header->payload_len];
 +	}
 +	return 1;
 +}
@@ -529,6 +621,8 @@
 +{
 +	uint8_t out[KEBAB_TCM_REPORT_CONFIG_MAX + 3];
 +	uint8_t scratch[KEBAB_TCM_MAX_PAYLOAD + 1];
++	uint8_t raw_hdr[KEBAB_TCM_HEADER_SIZE];
++	uint8_t pad = 0;
 +	uint32_t written;
 +
 +	memset(g.last_header, 0, sizeof(g.last_header));
@@ -553,11 +647,13 @@
 +		int read_result;
 +
 +		read_result = s3908_read_message(&header, scratch,
-+		    sizeof(scratch));
++		    sizeof(scratch), raw_hdr, &pad);
 +		if (read_result <= 0) {
 +			delay(5000);
 +			continue;
 +		}
++		g.last_pad = pad;
++		memcpy(g.last_raw_header, raw_hdr, sizeof(raw_hdr));
 +		g.last_header[0] = KEBAB_TCM_MARKER;
 +		g.last_header[1] = header.code;
 +		g.last_header[2] = (uint8_t)(header.payload_len & 0xff);
@@ -679,12 +775,14 @@
 +{
 +	for (unsigned n = 0; n < 20; ++n) {
 +		uint8_t payload[KEBAB_TCM_MAX_PAYLOAD + 1];
++		uint8_t raw_hdr[KEBAB_TCM_HEADER_SIZE];
++		uint8_t pad = 0;
 +		kebab_tcm_header header;
 +		uint32_t copy;
 +		int read_result;
 +
 +		read_result = s3908_read_message(&header, payload,
-+		    sizeof(payload));
++		    sizeof(payload), raw_hdr, &pad);
 +		if (read_result <= 0) {
 +			IOSleep(10);
 +			continue;
@@ -760,6 +858,9 @@
 +		printf("S3908 identify: report 0x%02x, %u payload byte(s)\n",
 +		    code, len);
 +	}
++	if (g.verbose) {
++		s3908_hex("id-raw", resp, len, 24);
++	}
 +	if (kebab_tcm_parse_identify(resp, len, &id) != KEBAB_TCM_OK) {
 +		printf("S3908 identify: %u byte(s) do not carry a vendor "
 +		    "identification\n", len);
@@ -832,64 +933,116 @@
 +}
 +
 +static int
++s3908_verify_report_config(const uint8_t *expected, uint32_t expected_len)
++{
++	uint8_t resp[KEBAB_TCM_MAX_PAYLOAD];
++	uint32_t len = 0;
++	uint8_t code = 0;
++
++	if (s3908_command(S3908CmdGetReportConfig, NULL, 0, resp,
++	    sizeof(resp), &len, &code, 0, 1) != 0) {
++		printf("S3908 report config: 0x25 readback failed\n");
++		return -1;
++	}
++	printf("S3908 report config: 0x25 readback code 0x%02x, %u byte(s), "
++	    "header %02x %02x %02x %02x pad %02x\n", code, len,
++	    g.last_raw_header[0], g.last_raw_header[1],
++	    g.last_raw_header[2], g.last_raw_header[3], g.last_pad);
++	if (g.verbose) {
++		s3908_hex("cfg-readback", resp, len, 32);
++	}
++	if (len < expected_len ||
++	    memcmp(resp, expected, expected_len) != 0) {
++		printf("S3908 report config: 0x25 readback mismatch\n");
++		return -1;
++	}
++	printf("S3908 report config: VERIFIED via 0x25 readback\n");
++	return 0;
++}
++
++static int
 +s3908_set_report_config(void)
 +{
 +	uint8_t program[KEBAB_TCM_REPORT_CONFIG_MAX];
 +	uint8_t payload[KEBAB_TCM_REPORT_CONFIG_MAX];
 +	uint8_t resp[8];
-+	uint32_t firmware_max = 0;
++	uint32_t program_len;
++	int acknowledged = 0;
 +
-+	if (g.app_valid) {
-+		firmware_max = g.app.max_touch_report_config_size;
-+		if (firmware_max > KEBAB_TCM_REPORT_CONFIG_MAX) {
-+			firmware_max = 0;
-+		}
++	program_len = kebab_tcm_program_build(program, sizeof(program), 1);
++	if (program_len == 0) {
++		printf("S3908 report config: program does not fit\n");
++		return -1;
 +	}
 +	for (unsigned attempt = 0; attempt < 2; ++attempt) {
-+		uint32_t program_len;
++		uint32_t firmware_max = 0;
 +		uint32_t payload_len;
 +		uint32_t len = 0;
 +		uint8_t code = 0;
 +
-+		program_len = kebab_tcm_program_build(program,
-+		    sizeof(program), attempt == 0);
-+		if (program_len == 0) {
-+			printf("S3908 report config: program does not fit\n");
-+			return -1;
++		if (attempt == 0 && g.app_valid) {
++			firmware_max = g.app.max_touch_report_config_size;
++			if (firmware_max > KEBAB_TCM_REPORT_CONFIG_MAX) {
++				firmware_max = 0;
++			}
 +		}
 +		payload_len = kebab_tcm_report_payload_build(payload,
 +		    sizeof(payload), program, program_len, firmware_max);
 +		if (payload_len == 0) {
 +			printf("S3908 report config: the %u-byte program does "
-+			    "not fit the controller's %u-byte buffer%s\n",
-+			    program_len, firmware_max,
-+			    attempt == 0 ? "; retrying without pressure" : "");
-+			continue;
++			    "not fit the controller's %u-byte buffer\n",
++			    program_len, firmware_max);
++			return -1;
 +		}
 +		printf("S3908 report config: program %u bytes, %u bits/contact, "
 +		    "%u bytes sent%s\n", program_len,
 +		    kebab_tcm_program_object_bits(program, program_len),
 +		    payload_len, attempt == 0 ? " (with pressure)" :
-+		    " (vendor program)");
++		    " (13-byte unpadded retry)");
 +		if (s3908_command(KEBAB_TCM_CMD_SET_REPORT_CONFIG, payload,
 +		    payload_len, resp, sizeof(resp), &len, &code, 0, 0) != 0) {
 +			printf("S3908 report config: command did not complete\n");
-+			return -1;
++			continue;
 +		}
 +		printf("S3908 report config: answered 0x%02x, %u byte(s)\n",
 +		    code, len);
 +		if (code == KEBAB_TCM_STATUS_OK) {
-+			memcpy(g.program, program, program_len);
-+			g.program_len = program_len;
-+			g.object_bits = kebab_tcm_program_object_bits(program,
-+			    program_len);
-+			printf("S3908 report config: accepted, %u bits/contact\n",
-+			    g.object_bits);
-+			return 0;
++			acknowledged = 1;
++			if (g.verbose) {
++				printf("S3908 report config: 0x26 header %02x %02x "
++				    "%02x %02x pad %02x\n",
++				    g.last_raw_header[0], g.last_raw_header[1],
++				    g.last_raw_header[2], g.last_raw_header[3],
++				    g.last_pad);
++			}
++			IOSleep(20);
++			if (s3908_verify_report_config(program,
++			    program_len) == 0) {
++				memcpy(g.program, program, program_len);
++				g.program_len = program_len;
++				g.object_bits =
++				    kebab_tcm_program_object_bits(program,
++				    program_len);
++				printf("S3908 report config: accepted, %u "
++				    "bits/contact\n", g.object_bits);
++				return 0;
++			}
++			printf("S3908 report config: readback mismatch; "
++			    "retrying with the unpadded 13-byte program\n");
 +		}
 +		delay(10000);
 +	}
-+	printf("S3908 report config: neither report program was accepted\n");
++	if (acknowledged) {
++		memcpy(g.program, program, program_len);
++		g.program_len = program_len;
++		g.object_bits = kebab_tcm_program_object_bits(program,
++		    program_len);
++		printf("S3908 report config: 0x25 readback unavailable; "
++		    "accepting %u bits/contact without verification\n",
++		    g.object_bits);
++		return 0;
++	}
++	printf("S3908 report config: neither report program was verified\n");
 +	return -1;
 +}
 +
@@ -945,10 +1098,11 @@
 +	if (s3908_set_report_config() != 0) {
 +		return -1;
 +	}
-+	/* The newer firmware needs time to apply a report program before the
-+	 * report enable is accepted. */
-+	IOSleep(80);
-+	s3908_simple_command(S3908CmdEnableReport, "enable report", &report, 1);
++	if (g.enable_report) {
++		IOSleep(80);
++		s3908_simple_command(S3908CmdEnableReport, "enable report",
++		    &report, 1);
++	}
 +	return 0;
 +}
 +
@@ -1277,15 +1431,51 @@
 +{
 +	kebab_tcm_report report;
 +	kebab_tcm_status status;
++	uint8_t merged[KEBAB_TCM_MAX_OBJECTS * 5u];
++	const uint8_t *data = payload;
++	uint32_t data_len = len;
 +
-+	status = kebab_tcm_decode_report(g.program, g.program_len, payload,
-+	    len, g.max_objects, &report);
++	memset(&report, 0, sizeof(report));
++	if (g.report_style == 1) {
++		if (len < 4u) {
++			data_len = 0;
++		} else {
++			data = payload + 4u;
++			data_len = len - 4u;
++		}
++	} else if (g.report_style == 2) {
++		uint32_t objects;
++
++		if (len < 7u || (len - 7u) % 7u != 0) {
++			if (g.bad_reports++ < 8) {
++				printf("S3908 report of %u byte(s) does not match "
++				    "report style 2 (7-byte header + 7-byte "
++				    "records)\n", len);
++			}
++			return;
++		}
++		objects = (len - 7u) / 7u;
++		if (objects == 0) {
++			s3908_process_report(&report);
++			return;
++		}
++		if (objects > KEBAB_TCM_MAX_OBJECTS) {
++			objects = KEBAB_TCM_MAX_OBJECTS;
++		}
++		for (uint32_t i = 0; i < objects; ++i) {
++			memcpy(merged + 5u * i, payload + 9u + 7u * i, 5u);
++		}
++		data = merged;
++		data_len = objects * 5u;
++	}
++	status = kebab_tcm_decode_report(g.program, g.program_len, data,
++	    data_len, g.max_objects, &report);
 +	if (status != KEBAB_TCM_OK || report.truncated_nonzero != 0) {
 +		if (g.bad_reports++ < 8) {
 +			printf("S3908 report of %u byte(s) discarded (%s, "
-+			    "%u trailing bits)\n", len,
++			    "%u trailing bits, style %d)\n", len,
 +			    kebab_tcm_status_name(status),
-+			    report.truncated_bits);
++			    report.truncated_bits, g.report_style);
 +		}
 +		return;
 +	}
@@ -1296,18 +1486,23 @@
 +s3908_poll_once(void)
 +{
 +	uint8_t payload[KEBAB_TCM_MAX_PAYLOAD + 1];
++	uint8_t raw_hdr[KEBAB_TCM_HEADER_SIZE] = {0};
++	uint8_t pad = 0;
 +	kebab_tcm_header header;
 +	int read_result;
 +
 +	read_result = s3908_read_message(&header, payload,
-+	    sizeof(payload));
++	    sizeof(payload), raw_hdr, &pad);
 +	if (read_result == 0) {
 +		/* No message queued: the normal idle answer. */
 +		return 0;
 +	}
 +	if (read_result < 0) {
 +		if (g.bad_headers++ < 8) {
-+			printf("S3908 no valid message\n");
++			printf("S3908 invalid msg rc=%d hdr=%02x %02x %02x %02x "
++			    "pad=%02x err=%u\n", read_result, raw_hdr[0],
++			    raw_hdr[1], raw_hdr[2], raw_hdr[3], pad,
++			    (unsigned)g.bus.error);
 +		}
 +		return -1;
 +	}
@@ -1316,6 +1511,13 @@
 +		return 0;
 +	}
 +	if (header.code == KEBAB_TCM_REPORT_TOUCH) {
++		if (g.verbose && g.raw11_dumps < 64u) {
++			g.raw11_dumps++;
++			printf("S3908 raw11 #%u hdr=%02x %02x %02x %02x "
++			    "pad=%02x ", g.raw11_dumps, raw_hdr[0],
++			    raw_hdr[1], raw_hdr[2], raw_hdr[3], pad);
++			s3908_hex("payload", payload, header.payload_len, 32);
++		}
 +		if (g.verbose) {
 +			printf("S3908 touch report %u byte(s)\n",
 +			    header.payload_len);
@@ -1369,6 +1571,8 @@
 +	g.max_objects = KEBAB_TCM_MAX_OBJECTS;
 +	g.verbose = 0;
 +	g.vendor = 0;
++	g.legacy_read = 0;
++	g.enable_report = 0;
 +	{
 +		uint32_t verbose = 0;
 +		if (PE_parse_boot_argn("sm8250-touch-dump", &verbose,
@@ -1381,6 +1585,27 @@
 +		if (PE_parse_boot_argn("sm8250-touch-vendor", &vendor,
 +		    sizeof(vendor)) && vendor != 0) {
 +			g.vendor = 1;
++		}
++	}
++	{
++		uint32_t legacy = 0;
++		if (PE_parse_boot_argn("sm8250-touch-legacy-read", &legacy,
++		    sizeof(legacy)) && legacy != 0) {
++			g.legacy_read = 1;
++		}
++	}
++	{
++		uint32_t enable = 0;
++		if (PE_parse_boot_argn("sm8250-touch-enable-report", &enable,
++		    sizeof(enable)) && enable != 0) {
++			g.enable_report = 1;
++		}
++	}
++	{
++		uint32_t style = 0;
++		if (PE_parse_boot_argn("sm8250-touch-report-style", &style,
++		    sizeof(style)) && style <= 2u) {
++			g.report_style = (int)style;
 +		}
 +	}
 +	return 0;
@@ -1403,9 +1628,6 @@
 +		    "diagnostics\n");
 +	}
 +	if (!g.vendor) {
-+		s3908_simple_command(S3908CmdExitDeepSleep, "exit deep sleep",
-+		    NULL, 0);
-+		IOSleep(50);
 +		s3908_boot_info();
 +	}
 +	s3908_app_info();

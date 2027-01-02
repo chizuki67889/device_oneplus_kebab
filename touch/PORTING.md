@@ -60,24 +60,43 @@ six touch patches on the current prepared kebab tree shows:
 - Keep `KebabTouchTcm` program-based TCM path; do not switch to Salami's
   TouchComm v1 blob.
 
-## Remaining work
+## Resolution (2027-01-02)
 
-Physical touch is still not verified. The driver brings up through clocks,
-rails, pins, identify, app info, report config and HID polling, but 28-byte
-touch reports are decoded as five 40-bit objects plus 24 trailing bits and
-discarded. Next:
+Physical touch is verified on the final image. The 10063 firmware's 0x11 touch
+report is a **7-byte header** (`a5 03` plus 5 bytes) followed by **N × 7-byte
+records**; each record has a 2-byte prefix and the 5-byte 40-bit contact at
+record offset +2. Payload lengths 7/14/21/28/35/42 correspond to N=0..5.
+`sm8250-touch-report-style=2` decodes that layout. The old 5-byte-only decoder
+only aligned with occasional multi-finger reports, which is why single-finger
+touch appeared impossible and multi-finger input sometimes worked.
 
-1. Capture raw 28-byte reports (add a bounded raw dump or compare with GFander's
-   working hardware report logs).
-2. Determine whether the 24 trailing bits are a header/timestamp or whether the
-   controller still uses a 32-bit report layout.
-3. Fix the report program/decoder, rebuild kernel/package, flash `boot_a`, and
-   verify taps, edge swipes, multi-touch and idle stability.
-4. Keep the synthetic HID path as the fallback when
-   `sm8250-touch-hardware=1` is absent.
+- Final kernel SHA-256:
+  `48558f9e4ff463b884d4545a0c570bad759241845d3d9ae2623d5bfff6f58794`
+- Final boot image SHA-256:
+  `acec0a1d1db2b08af0885accdc3f549c82c9d6eb53367792e306be218577b21c`
+- Boot args: `sm8250-touch-hardware=1`, `sm8250-touch-enable-report=1`,
+  `sm8250-touch-report-style=2` (`sm8250-touch-dump=1` is optional diagnostics;
+  the final image does not set it).
+- Operator confirmed single-finger touch with acceptable latency; the capture
+  shows `S3908 down/up` events, valid logical coordinates and
+  `TOUCH44 HID report status=0`.
+- `0x25` GET_REPORT_CONFIG still returns only empty status on this firmware.
+  The driver retries with the unpadded 13-byte report program and accepts
+  40 bits/contact without readback. `0x05` enable report is required.
+- The queued identify report can have a quirky payload, but app info confirms
+  application mode and touch proceeds. Occasional `invalid msg` lines with an
+  `a5 03` header still occur in the report stream without stopping touch.
+- Logs:
+  - `analysis/kebab-touch-style2-success-20270102.log` (verbose capture with
+    raw reports and operator touch)
+  - `analysis/kebab-touch-final-boot-20270102.log` (final no-dump image)
+  - `analysis/kebab-touch-program-boot-20270101.log` and
+    `analysis/kebab-touch-vendor-boot-20270101.log` (historical failures)
+- Keep the synthetic HID path as the fallback when
+  `sm8250-touch-hardware=1` is absent.
 
 
-## 2027-01-01 physical bring-up result
+## 2027-01-01 physical bring-up result (historical)
 
 - Recovered the pre-refactor driver from the DSH session log and integrated it as
   the five `10063-kebab-touch-*` patches. The 51-patch XNU build (49 device +
