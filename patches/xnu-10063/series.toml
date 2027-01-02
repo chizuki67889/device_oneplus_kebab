@@ -370,7 +370,7 @@ origin = "recovered session fb4463dc old working-tree apply_patch log"
 
 [[patch]]
 file = "10063-kebab-touch-power.patch"
-sha256 = "c3b8ab841f1e3672ee6bd166c34308ecf4ea217a2f77c279fa7e97cdf4d2b96e"
+sha256 = "4b92fe24639ac18eff9e32d456dc404c9746e66f79f90d5f53a39a91934619b8"
 reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
 owner = "kebab-port"
 review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."
@@ -388,7 +388,7 @@ origin = "recovered session fb4463dc old working-tree apply_patch log"
 
 [[patch]]
 file = "10063-kebab-touch-s3908.patch"
-sha256 = "a958e84e11df8b72662734d20c9fc8ae926aebe842dbaa16780d2b003c28b4d4"
+sha256 = "28665f594137aaed2463cb7212d0e9c3d9da8ed23f8a3e0dea7ca1f82f4e96cd"
 reason = "Recovered pre-refactor UniXNU-kebab XNU10063 S3908 physical touch implementation."
 owner = "kebab-port"
 review_when = "Re-evaluate after physical touch validation and on XNU 10063/YouNiXNU upgrade."

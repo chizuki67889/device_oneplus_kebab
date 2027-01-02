@@ -62,34 +62,51 @@ six touch patches on the current prepared kebab tree shows:
 
 ## Resolution (2027-01-02)
 
-Physical touch is verified on the final image. The 10063 firmware's 0x11 touch
-report is a **7-byte header** (`a5 03` plus 5 bytes) followed by **N × 7-byte
-records**; each record has a 2-byte prefix and the 5-byte 40-bit contact at
-record offset +2. Payload lengths 7/14/21/28/35/42 correspond to N=0..5.
-`sm8250-touch-report-style=2` decodes that layout. The old 5-byte-only decoder
+Physical touch, long-press, edge swipe/slide unlock, multi-touch, and
+power/volume keys are verified on the final image. The 10063 firmware's 0x11
+touch report is a **7-byte header** (`a5 03` plus 5 bytes) followed by
+**N × 7-byte records**; each record has a 2-byte prefix and the 5-byte 40-bit
+contact at record offset +2. Payload lengths 7/14/21/28/35/42 correspond to
+N=0..5. The driver uses this layout by default. The old 5-byte-only decoder
 only aligned with occasional multi-finger reports, which is why single-finger
 touch appeared impossible and multi-finger input sometimes worked.
 
 - Final kernel SHA-256:
-  `48558f9e4ff463b884d4545a0c570bad759241845d3d9ae2623d5bfff6f58794`
+  `3c241e0629514b44c12ba0e47804ec07e8c52337cdb0b63f67f81132077aec5e`
 - Final boot image SHA-256:
-  `acec0a1d1db2b08af0885accdc3f549c82c9d6eb53367792e306be218577b21c`
-- Boot args: `sm8250-touch-hardware=1`, `sm8250-touch-enable-report=1`,
-  `sm8250-touch-report-style=2` (`sm8250-touch-dump=1` is optional diagnostics;
-  the final image does not set it).
-- Operator confirmed single-finger touch with acceptable latency; the capture
-  shows `S3908 down/up` events, valid logical coordinates and
-  `TOUCH44 HID report status=0`.
-- `0x25` GET_REPORT_CONFIG still returns only empty status on this firmware.
-  The driver retries with the unpadded 13-byte report program and accepts
-  40 bits/contact without readback. `0x05` enable report is required.
+  `6319d57f1a2f0168f4d88322fa5889593fd09f0d12bed54e4e750a931a086005`
+- Boot args: only `sm8250-touch-hardware=1` is required. `0x05` enable-report
+  and the style-2 report layout are driver defaults (the removed
+  enable-report/report-style boot flags are no longer needed);
+  `sm8250-touch-dump=1` is optional diagnostics and is off in the final image.
+- Operator confirmed touch, long-press, edge swipe/slide unlock, multi-touch,
+  volume and power all normal with acceptable latency; the capture shows HID
+  down/up events with valid coordinates, `TOUCH44 HID report status=0`, and
+  Consumer Control reports for the keys.
+- Long-press fix: 14/21/28-byte reports with records but no active contact
+  while a finger is held are treated as pending empty reports. The next active
+  report cancels the pending state; the clean 7-byte release or an 80 ms
+  timeout releases the contact, so a hold no longer becomes short taps.
+- Power/volume producer: PM8150 PON `0x0810` and GPIO6/7
+  `0xc510`/`0xc610` are read through the retained SPMI mapping, debounced over
+  two samples, and published through the existing HID Consumer report 2 bits
+  1 (power), 2 (volume up), and 3 (volume down). The dead package
+  `sm8250_keys_start` stub was removed.
+- `0x25` GET_REPORT_CONFIG still returns only empty status on this firmware;
+  the driver limits that readback to four attempts, retries with the unpadded
+  13-byte report program, and then accepts 40 bits/contact without readback.
+  `0x05` enable report is always sent.
 - The queued identify report can have a quirky payload, but app info confirms
   application mode and touch proceeds. Occasional `invalid msg` lines with an
   `a5 03` header still occur in the report stream without stopping touch.
+- Cleanup: removed the legacy one-shot reader, report-style 0/1 paths,
+  enable-report/report-style boot flags, and the package key-start stub.
 - Logs:
-  - `analysis/kebab-touch-style2-success-20270102.log` (verbose capture with
-    raw reports and operator touch)
-  - `analysis/kebab-touch-final-boot-20270102.log` (final no-dump image)
+  - `analysis/kebab-touch-keys-longpress-20270102.log` (verbose key/long-press
+    validation)
+  - `analysis/kebab-touch-final-clean-20270102.log` (final no-dump image)
+  - `analysis/kebab-touch-style2-success-20270102.log` and
+    `analysis/kebab-touch-final-boot-20270102.log` (earlier successful touches)
   - `analysis/kebab-touch-program-boot-20270101.log` and
     `analysis/kebab-touch-vendor-boot-20270101.log` (historical failures)
 - Keep the synthetic HID path as the fallback when

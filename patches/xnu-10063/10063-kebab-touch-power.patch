@@ -1347,7 +1347,7 @@
 +#endif /* KEBAB_RPMH_VRM_H */
 --- /dev/null
 +++ b/bsd/dev/Sm8250TouchPower.c
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,245 @@
 +/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 +#include <kern/clock.h>
 +#include <mach/mach_time.h>
@@ -1572,21 +1572,24 @@
 +    spmi.core = core.va;
 +    spmi.cnfg = cnfg.va;
 +    spmi.obsrvr = obsrvr.va;
++    const bool spmi_ready = spmi.core && spmi.cnfg && spmi.obsrvr;
++    if (spmi_ready) {
++        spmi.version = kebab_spmi_rd(spmi.core, KEBAB_SPMI_VERSION);
++        spmi.mapped = true;
++    }
 +    bool ready = false;
-+    if (spmi.core && spmi.cnfg && spmi.obsrvr && db.va && rsc.va) {
++    if (spmi_ready && db.va && rsc.va) {
 +        ready = power_on(db.va, rsc.va);
 +    } else {
 +        printf("TOUCH41 power mapping failed\n");
 +    }
 +
-+    spmi.obsrvr = 0;
-+    spmi.cnfg = 0;
-+    spmi.core = 0;
++    /*
++     * Keep the SPMI windows mapped: the PM8150 power/volume key producer
++     * reads its PON/GPIO registers through the same bus after power-on.
++     */
 +    unmap_aligned_io(&rsc);
 +    unmap_aligned_io(&db);
-+    unmap_aligned_io(&obsrvr);
-+    unmap_aligned_io(&cnfg);
-+    unmap_aligned_io(&core);
 +    printf("TOUCH41 power: complete ready=%u\n", ready);
 +    return ready;
 +}

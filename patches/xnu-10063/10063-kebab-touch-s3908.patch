@@ -302,7 +302,7 @@
 +}
 --- /dev/null
 +++ b/bsd/dev/Sm8250TouchS3908.c
-@@ -0,0 +1,1402 @@
+@@ -0,0 +1,1451 @@
 +/* SPDX-License-Identifier: BSD-2-Clause-Patent */
 +/*
 + * Synaptics S3908 touch controller on QUPv3 SE13, I2C address 0x4b.
@@ -330,6 +330,7 @@
 +
 +#include "GeniI2c.h"
 +#include "Sm8250TouchS3908.h"
++#include "kebab_spmi_bus.h"
 +
 +#define KEBAB_TOUCH_KERNEL 1
 +#include "kebab_touch_tcm.h"
@@ -350,6 +351,18 @@
 +	(void)ids;
 +	(void)xs;
 +	(void)ys;
++}
++
++/*
++ * Implemented by the force-loaded HID archive.  The weak fallback keeps the
++ * kernel link valid if the archive is absent; the archive's Consumer Control
++ * sink sends report 2 bits 1 (power), 2 (volume up), 3 (volume down).
++ */
++__attribute__((weak)) bool
++sm8250_buttons_publish(uint32_t mask)
++{
++	(void)mask;
++	return false;
 +}
 +
 +enum {
@@ -384,13 +397,16 @@
 +	uint32_t raw11_dumps;
 +	int verbose;
 +	int vendor;
-+	int legacy_read;
-+	int enable_report;
-+	int report_style;
 +	uint8_t last_header[KEBAB_TCM_HEADER_SIZE];
 +	uint8_t last_raw_header[KEBAB_TCM_HEADER_SIZE];
 +	uint8_t last_pad;
 +	uint8_t last_payload[24];
++	uint8_t key_down[3];
++	uint8_t key_candidate[3];
++	uint8_t key_count[3];
++	uint32_t key_mask;
++	int empty_pending;
++	uint64_t empty_deadline_us;
 +} S3908State;
 +
 +static S3908State g;
@@ -441,6 +457,15 @@
 +	printf("\n");
 +}
 +
++static uint64_t
++s3908_now_us(void)
++{
++	uint64_t ns;
++
++	absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++	return ns / 1000u;
++}
++
 +static int
 +s3908_wait(GeniI2c *bus, unsigned timeout_us)
 +{
@@ -488,63 +513,6 @@
 +}
 +
 +/*
-+ * Legacy one-shot transaction reader.  It is retained behind a boot argument
-+ * so the same kernel can compare the historic 64-byte read with the split
-+ * status/report reader.  It reads header and first body bytes together, then
-+ * uses a5/03 continuation frames for bytes after the first 60.
-+ */
-+static int
-+s3908_read_message_legacy(kebab_tcm_header *header, uint8_t *payload,
-+    uint32_t capacity, uint8_t raw_hdr[KEBAB_TCM_HEADER_SIZE],
-+    uint8_t *pad_out)
-+{
-+	uint8_t chunk[KEBAB_TCM_WIRE_CHUNK];
-+	uint32_t have;
-+	kebab_tcm_status status;
-+
-+	if (pad_out != NULL) {
-+		*pad_out = 0;
-+	}
-+	if (s3908_wire_read(&g.bus, chunk, sizeof(chunk)) != 0) {
-+		return -1;
-+	}
-+	if (raw_hdr != NULL) {
-+		memcpy(raw_hdr, chunk, KEBAB_TCM_HEADER_SIZE);
-+	}
-+	if (chunk[0] != KEBAB_TCM_MARKER) {
-+		return 0;
-+	}
-+	status = kebab_tcm_header_parse(chunk, header);
-+	if (status != KEBAB_TCM_OK || header->code > 0x1fu) {
-+		return -1;
-+	}
-+	if (header->payload_len + 1u > capacity) {
-+		return -1;
-+	}
-+	have = header->payload_len < sizeof(chunk) - 4u ?
-+	    header->payload_len : sizeof(chunk) - 4u;
-+	memcpy(payload, chunk + 4, have);
-+	while (have < header->payload_len) {
-+		uint8_t body[KEBAB_TCM_WIRE_CHUNK];
-+		uint32_t part = header->payload_len - have;
-+
-+		if (part > sizeof(body) - 3u) {
-+			part = sizeof(body) - 3u;
-+		}
-+		if (s3908_wire_read(&g.bus, body, part + 2u) != 0 ||
-+		    body[0] != KEBAB_TCM_MARKER || body[1] != 0x03u) {
-+			return -1;
-+		}
-+		memcpy(payload + have, body + 2, part);
-+		have += part;
-+	}
-+	if (pad_out != NULL && header->payload_len < sizeof(chunk) - 4u) {
-+		*pad_out = chunk[4u + header->payload_len];
-+	}
-+	return 1;
-+}
-+
-+/*
 + * Read one complete TCM transaction: exactly four header bytes, then either
 + * the continued body for a command status (< 0x10) or the raw body for a
 + * report (>= 0x10).  The status wire helper validates every a5/03 continuation
@@ -562,10 +530,6 @@
 +	uint8_t hdr[KEBAB_TCM_HEADER_SIZE];
 +	kebab_tcm_status status;
 +
-+	if (g.legacy_read) {
-+		return s3908_read_message_legacy(header, payload, capacity,
-+		    raw_hdr, pad_out);
-+	}
 +	if (pad_out != NULL) {
 +		*pad_out = 0;
 +	}
@@ -640,7 +604,10 @@
 +		return -1;
 +	}
 +
-+	for (unsigned attempt = 0; attempt < S3908CommandAttempts; attempt++) {
++	const unsigned attempts =
++	    (cmd == S3908CmdGetReportConfig && min_payload != 0) ?
++	    4u : S3908CommandAttempts;
++	for (unsigned attempt = 0; attempt < attempts; attempt++) {
 +		kebab_tcm_header header;
 +		kebab_tcm_status status;
 +		uint32_t copy;
@@ -725,7 +692,7 @@
 +		return 0;
 +	}
 +	printf("S3908 command 0x%02x: no usable answer after %u attempts\n",
-+	    cmd, S3908CommandAttempts);
++	    cmd, attempts);
 +	return -1;
 +}
 +
@@ -1098,11 +1065,9 @@
 +	if (s3908_set_report_config() != 0) {
 +		return -1;
 +	}
-+	if (g.enable_report) {
-+		IOSleep(80);
-+		s3908_simple_command(S3908CmdEnableReport, "enable report",
-+		    &report, 1);
-+	}
++	IOSleep(80);
++	s3908_simple_command(S3908CmdEnableReport, "enable report",
++	    &report, 1);
 +	return 0;
 +}
 +
@@ -1432,53 +1397,62 @@
 +	kebab_tcm_report report;
 +	kebab_tcm_status status;
 +	uint8_t merged[KEBAB_TCM_MAX_OBJECTS * 5u];
-+	const uint8_t *data = payload;
-+	uint32_t data_len = len;
++	uint32_t objects;
 +
 +	memset(&report, 0, sizeof(report));
-+	if (g.report_style == 1) {
-+		if (len < 4u) {
-+			data_len = 0;
-+		} else {
-+			data = payload + 4u;
-+			data_len = len - 4u;
-+		}
-+	} else if (g.report_style == 2) {
-+		uint32_t objects;
-+
-+		if (len < 7u || (len - 7u) % 7u != 0) {
-+			if (g.bad_reports++ < 8) {
-+				printf("S3908 report of %u byte(s) does not match "
-+				    "report style 2 (7-byte header + 7-byte "
-+				    "records)\n", len);
-+			}
-+			return;
-+		}
-+		objects = (len - 7u) / 7u;
-+		if (objects == 0) {
-+			s3908_process_report(&report);
-+			return;
-+		}
-+		if (objects > KEBAB_TCM_MAX_OBJECTS) {
-+			objects = KEBAB_TCM_MAX_OBJECTS;
-+		}
-+		for (uint32_t i = 0; i < objects; ++i) {
-+			memcpy(merged + 5u * i, payload + 9u + 7u * i, 5u);
-+		}
-+		data = merged;
-+		data_len = objects * 5u;
-+	}
-+	status = kebab_tcm_decode_report(g.program, g.program_len, data,
-+	    data_len, g.max_objects, &report);
-+	if (status != KEBAB_TCM_OK || report.truncated_nonzero != 0) {
++	if (len < 7u || (len - 7u) % 7u != 0) {
 +		if (g.bad_reports++ < 8) {
-+			printf("S3908 report of %u byte(s) discarded (%s, "
-+			    "%u trailing bits, style %d)\n", len,
-+			    kebab_tcm_status_name(status),
-+			    report.truncated_bits, g.report_style);
++			printf("S3908 report of %u byte(s) does not match the "
++			    "7-byte header + 7-byte record layout\n", len);
 +		}
 +		return;
 +	}
++	objects = (len - 7u) / 7u;
++	if (objects == 0) {
++		g.empty_pending = 0;
++		s3908_process_report(&report);
++		return;
++	}
++	if (objects > KEBAB_TCM_MAX_OBJECTS) {
++		objects = KEBAB_TCM_MAX_OBJECTS;
++	}
++	for (uint32_t i = 0; i < objects; ++i) {
++		memcpy(merged + 5u * i, payload + 9u + 7u * i, 5u);
++	}
++	status = kebab_tcm_decode_report(g.program, g.program_len, merged,
++	    objects * 5u, g.max_objects, &report);
++	if (status != KEBAB_TCM_OK || report.truncated_nonzero != 0) {
++		if (g.bad_reports++ < 8) {
++			printf("S3908 report of %u byte(s) discarded (%s, "
++			    "%u trailing bits)\n", len,
++			    kebab_tcm_status_name(status),
++			    report.truncated_bits);
++		}
++		return;
++	}
++	/*
++	 * On 10063 the controller emits occasional malformed 14/21/28-byte
++	 * reports with records but no active finger while the finger is still
++	 * held.  The clean release is the 7-byte header-only report handled
++	 * above.  Publishing an up for these transient packets splits a long
++	 * press into short taps.
++	 */
++	if (report.objects == 0) {
++		if (g.tracker.active != 0) {
++			if (!g.empty_pending) {
++				g.empty_pending = 1;
++				g.empty_deadline_us = s3908_now_us() + 80000u;
++			}
++			if (g.verbose) {
++				printf("S3908 empty record report pending "
++				    "(len %u)\n", len);
++			}
++		} else {
++			g.empty_pending = 0;
++		}
++		return;
++	}
++	g.empty_pending = 0;
 +	s3908_process_report(&report);
 +}
 +
@@ -1571,8 +1545,6 @@
 +	g.max_objects = KEBAB_TCM_MAX_OBJECTS;
 +	g.verbose = 0;
 +	g.vendor = 0;
-+	g.legacy_read = 0;
-+	g.enable_report = 0;
 +	{
 +		uint32_t verbose = 0;
 +		if (PE_parse_boot_argn("sm8250-touch-dump", &verbose,
@@ -1585,27 +1557,6 @@
 +		if (PE_parse_boot_argn("sm8250-touch-vendor", &vendor,
 +		    sizeof(vendor)) && vendor != 0) {
 +			g.vendor = 1;
-+		}
-+	}
-+	{
-+		uint32_t legacy = 0;
-+		if (PE_parse_boot_argn("sm8250-touch-legacy-read", &legacy,
-+		    sizeof(legacy)) && legacy != 0) {
-+			g.legacy_read = 1;
-+		}
-+	}
-+	{
-+		uint32_t enable = 0;
-+		if (PE_parse_boot_argn("sm8250-touch-enable-report", &enable,
-+		    sizeof(enable)) && enable != 0) {
-+			g.enable_report = 1;
-+		}
-+	}
-+	{
-+		uint32_t style = 0;
-+		if (PE_parse_boot_argn("sm8250-touch-report-style", &style,
-+		    sizeof(style)) && style <= 2u) {
-+			g.report_style = (int)style;
 +		}
 +	}
 +	return 0;
@@ -1676,6 +1627,95 @@
 +	return 0;
 +}
 +
++static bool
++s3908_key_read(uint32_t addr, uint8_t *value)
++{
++	uint32_t apid;
++	uint32_t ppid = (addr >> 8) & 0xffu;
++
++	if (!spmi.mapped || !kebab_spmi_version_known(spmi.version) ||
++	    spmi.version < 0x50000000u) {
++		return false;
++	}
++	if (kebab_spmi_reader(ppid, &apid) != 0) {
++		return false;
++	}
++	if (kebab_spmi_obs_read_ex(apid, KEBAB_SPMI_PON_SID, addr,
++	    ++spmi.read_attempt, false, true, value) != 0) {
++		kebab_spmi_reader_forget(ppid);
++		return false;
++	}
++	return true;
++}
++
++static void
++s3908_keys_poll(void)
++{
++	uint8_t pon, up, down, ident;
++	uint8_t raw[3];
++	uint32_t mask;
++
++	if (!s3908_key_read(KEBAB_SPMI_KEYS_PON_RT, &pon) ||
++	    !s3908_key_read(KEBAB_SPMI_KEYS_GPIO6_RT, &up) ||
++	    !s3908_key_read(KEBAB_SPMI_KEYS_GPIO7_RT, &down) ||
++	    !s3908_key_read(KEBAB_SPMI_KEYS_GPIO6_TYPE, &ident)) {
++		return;
++	}
++	if ((pon | up | down | ident) == 0) {
++		return;
++	}
++	if (ident != 0x10u) {
++		return;
++	}
++	raw[0] = (pon & 0x01u) != 0;                  /* PON KPDPWR */
++	raw[1] = (up & 0x01u) == 0;                   /* GPIO6 active low */
++	raw[2] = ((down & 0x01u) == 0) ||             /* GPIO7 active low */
++	    (pon & 0x02u) != 0;                       /* PON RESIN */
++
++	for (unsigned i = 0; i < 3; ++i) {
++		if (raw[i] == (g.key_down[i] != 0)) {
++			g.key_candidate[i] = raw[i];
++			g.key_count[i] = 0;
++			continue;
++		}
++		if (g.key_count[i] != 0 && g.key_candidate[i] == raw[i]) {
++			g.key_count[i]++;
++		} else {
++			g.key_candidate[i] = raw[i];
++			g.key_count[i] = 1;
++		}
++		if (g.key_count[i] >= 2) {
++			g.key_down[i] = raw[i];
++			g.key_count[i] = 0;
++		}
++	}
++	mask = (g.key_down[0] ? (1u << 1) : 0) |
++	    (g.key_down[1] ? (1u << 2) : 0) |
++	    (g.key_down[2] ? (1u << 3) : 0);
++	if (mask != g.key_mask && sm8250_buttons_publish(mask)) {
++		g.key_mask = mask;
++		if (g.verbose) {
++			printf("S3908 keys mask=0x%x\n", mask);
++		}
++	}
++}
++
++static void
++s3908_empty_poll(void)
++{
++	kebab_tcm_report report;
++
++	if (!g.empty_pending || s3908_now_us() < g.empty_deadline_us) {
++		return;
++	}
++	memset(&report, 0, sizeof(report));
++	g.empty_pending = 0;
++	if (g.verbose) {
++		printf("S3908 empty record timeout; releasing\n");
++	}
++	s3908_process_report(&report);
++}
++
 +int
 +sm8250_touch_s3908_probe(const GeniIo *io)
 +{
@@ -1695,13 +1735,22 @@
 +		return -1;
 +	}
 +	printf("S3908 polling for reports\n");
-+	for (;;) {
-+		const int result = s3908_poll_once();
++	{
++		uint32_t key_tick = 0;
 +
-+		if (result < 0) {
-+			IOSleep(20);
-+		} else {
-+			IOSleep(5);
++		for (;;) {
++			int result;
++
++			if ((key_tick++ & 3u) == 0) {
++				s3908_keys_poll();
++			}
++			s3908_empty_poll();
++			result = s3908_poll_once();
++			if (result < 0) {
++				IOSleep(20);
++			} else {
++				IOSleep(5);
++			}
 +		}
 +	}
 +}

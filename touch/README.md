@@ -14,7 +14,9 @@ kebab XNU 10063 kernel as `kebab_touch_tcm.c/h` by
 are in [`PORTING.md`](PORTING.md). The 193 host checks pass; the TCM wire
 helper was additionally exercised for payload lengths 0/5/24/28/46/60/61/62/128
 and a bad `0x5a` pad. Touch-report decoding is resolved on 2027-01-02 with the
-7-byte record layout (`sm8250-touch-report-style=2`).
+7-byte record layout now used by default; the same bring-up also added PM8150
+power/volume key polling and the long-press pending-release fix (see
+`PORTING.md`).
 
 Run the host checks with:
 

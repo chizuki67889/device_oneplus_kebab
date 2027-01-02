@@ -47,27 +47,39 @@ patches). The branch is pushed in this repository and in
 `chizuki67889/UniXNU-kebab`; no PR has been opened.
 
 Kernel and package builds pass. The final touch kernel SHA-256 is
-`48558f9e4ff463b884d4545a0c570bad759241845d3d9ae2623d5bfff6f58794` and
-the final boot image is `acec0a1d1db2b08af0885accdc3f549c82c9d6eb53367792e306be218577b21c`.
-With `sm8250-touch-hardware=1`, `sm8250-touch-enable-report=1` and
-`sm8250-touch-report-style=2` the driver reaches clocks, both rails, pins,
-GENI, app info (1079x2399, 10 objects), HID startup, report polling and
-**working physical touch**. The final no-dump image boots to SpringBoard;
-the operator confirmed single-finger touch with acceptable latency, and the
-capture shows HID down/up events with valid coordinates and
-`TOUCH44 HID report status=0`.
+`3c241e0629514b44c12ba0e47804ec07e8c52337cdb0b63f67f81132077aec5e` and
+the final boot image is `6319d57f1a2f0168f4d88322fa5889593fd09f0d12bed54e4e750a931a086005`.
+With only `sm8250-touch-hardware=1` (the enable-report and report-style
+settings are now driver defaults; the final image leaves diagnostic dump off)
+the driver reaches clocks, both rails, pins, GENI, app info (1079x2399,
+10 objects), HID startup, report polling and **working physical touch,
+long-press, edge swipe/slide unlock, multi-touch, and power/volume keys**.
+The operator confirmed the final image with acceptable latency; captures show
+HID down/up events with valid coordinates, `TOUCH44 HID report status=0`, and
+Consumer Control button reports for power/volume.
 
 The 10063 firmware's touch report payload is a 7-byte header (`a5 03` plus
 5 bytes) followed by N 7-byte records; each record has a 2-byte prefix and
 the 5-byte 40-bit contact at record offset +2. Payload lengths
-7/14/21/28/35/42 are N=0..5. `sm8250-touch-report-style=2` implements this
-layout. The earlier 5-byte-only decoder only aligned by accident with some
+7/14/21/28/35/42 are N=0..5. The driver implements this layout by default.
+The earlier 5-byte-only decoder only aligned by accident with some
 multi-finger reports, which is why touch appeared to require multiple
 fingers. The `0x25` GET_REPORT_CONFIG readback returns only empty status on
-this firmware; the driver retries with the unpadded 13-byte report program
-and then accepts 40 bits/contact without readback. `0x05` enable report is
-required. The queued identify report can show a quirky payload, but app info
-confirms application mode and touch proceeds.
+this firmware (the driver now makes four attempts per program); it retries
+with the unpadded 13-byte report program and accepts 40 bits/contact without
+readback. `0x05` enable report is always sent. The queued identify report can
+show a quirky payload, but app info confirms application mode and touch
+proceeds.
+
+The 14/21/28-byte reports occasionally carry records but no active point while
+a finger is held; those are treated as pending empty reports. The next active
+report cancels the pending state, while the clean 7-byte release or an 80 ms
+timeout releases the contact, fixing the long-press-turns-into-short-taps
+problem. Power and volume keys are read from PM8150 PON (`0x0810`) and
+GPIO6/7 (`0xc510`/`0xc610`, active low) through the retained SPMI mapping,
+debounced over two samples, and published as HID Consumer report 2 bits
+1 (power), 2 (volume up), and 3 (volume down). The package's old empty
+`sm8250_keys_start` stub was removed because the kernel now owns the producer.
 
 The `sm8250-touch-vendor=1` diagnostic was tested earlier and failed:
 command `0x25` returned only empty status. It is not the current path.
@@ -75,7 +87,9 @@ The final image does not enable `sm8250-touch-dump=1`; that flag remains
 available for diagnostics. The phone is running the final image above; the
 old synthetic boot backup is `31e7d582...`.
 
-See `touch/PORTING.md`, `analysis/kebab-touch-style2-success-20270102.log`,
+See `touch/PORTING.md`, `analysis/kebab-touch-keys-longpress-20270102.log`,
+`analysis/kebab-touch-final-clean-20270102.log`,
+`analysis/kebab-touch-style2-success-20270102.log`,
 `analysis/kebab-touch-final-boot-20270102.log`,
 `analysis/kebab-touch-program-boot-20270101.log`,
 `analysis/kebab-touch-vendor-boot-20270101.log`, and
